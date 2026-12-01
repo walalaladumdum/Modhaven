@@ -5,6 +5,8 @@ use std::{fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::Command, time
 use tauri::Manager;
 use mc_launcher_core::{account::Account, auth::microsoft_account as msa, launcher::Launcher, install::InstallRequest, loader::{common::{LoaderSpec, LoaderVersion}}, command::builder::LaunchOptions};
 
+const MICROSOFT_CLIENT_ID: &str = "aaa548d4-2e15-4914-bbd8-1a2afa11f10c";
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthProfile { id: String, name: String }
@@ -185,7 +187,7 @@ fn modhaven_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     fs::create_dir_all(&config).map_err(|e| e.to_string())?;
     let legacy = app.path().app_data_dir().map_err(|e| e.to_string())?;
     if legacy != config {
-        for name in ["microsoft-client-id.txt", "microsoft-profile.json", "storage-root.txt"] {
+        for name in ["microsoft-profile.json", "storage-root.txt"] {
             let old = legacy.join(name); let new = config.join(name);
             if !new.exists() && old.is_file() { let _ = fs::copy(old, new); }
         }
@@ -196,18 +198,10 @@ fn auth_profile_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(mod
 
 #[tauri::command]
 fn get_auth_status(app: tauri::AppHandle) -> Result<AuthStatus, String> {
-    let dir=modhaven_config_dir(&app)?;
-    let client_id=fs::read_to_string(dir.join("microsoft-client-id.txt")).unwrap_or_default();
+    let client_id=MICROSOFT_CLIENT_ID.to_string();
     let profile=fs::read(auth_profile_path(&app)?).ok().and_then(|data|serde_json::from_slice(&data).ok());
     let connected=auth_entry().ok().and_then(|entry|entry.get_password().ok()).is_some();
     Ok(AuthStatus{client_id,profile,connected})
-}
-
-#[tauri::command]
-async fn save_microsoft_client_id(app: tauri::AppHandle, client_id: String) -> Result<(), String> {
-    let value=client_id.trim(); if value.len()<20 || !value.contains('-') { return Err("Die App-ID sieht ungültig aus. Bitte kopiere die Anwendungs-ID aus der App-Registrierung.".into()); }
-    let path=modhaven_config_dir(&app)?;
-    fs::write(path.join("microsoft-client-id.txt"),value).map_err(|e|e.to_string())
 }
 
 #[tauri::command]
@@ -1491,7 +1485,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, save_microsoft_client_id, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
+        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
