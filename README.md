@@ -11,6 +11,14 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Save favorites and compare modpacks.
 - Install supported modpacks as separate Minecraft instances, or create a custom instance.
 - Add, update, and remove compatible mods, resource packs, and shaders.
+- Enable or disable individual mods without deleting their files.
+- Check for newer versions of installed modpacks; updates are not applied automatically.
+- Configure Java and memory separately for each instance.
+- Detect system memory and automatically choose a conservative Minecraft allocation, with a manual override.
+- Use a pack author's `recommendedRam` value from CurseForge manifests or an explicitly stated RAM recommendation in the project description, subject to the system-memory limit.
+- Import Modrinth `.mrpack` and CurseForge `.zip` packs, and export instances in either ecosystem's format.
+- Scan for and reconnect a shared instance folder after reinstalling the app or when using Windows/Linux dual boot. App settings, login tokens, and managed Java runtimes stay in the current operating system's own configuration/data folders.
+- Export and import Modhaven instance archives, including saves and configuration files.
 - Rename instances, change their icons, and move the instance storage location.
 - Sign in with a Microsoft account, check the account connection, and launch Minecraft.
 

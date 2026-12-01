@@ -5,8 +5,13 @@ type Pack = {
   source: string; id: string; slug: string; title: string; description: string;
   icon: string; url: string; downloads: number; version: string; loader: string; score: number;
 };
-type InstalledMod = { kind?: string; source: string; id: string; title: string; fileName: string; url: string; versionId?:string; versionLabel?:string; icon?:string; iconChecked?:boolean };
-type Instance = { id: string; name: string; version: string; loader: string; loaderVersion?: string; source: string; path: string; mods: InstalledMod[]; icon?:string };
+type InstalledMod = { kind?: string; source: string; id: string; title: string; fileName: string; url: string; versionId?:string; versionLabel?:string; icon?:string; iconChecked?:boolean; enabled?:boolean };
+type Instance = { id: string; name: string; version: string; loader: string; loaderVersion?: string; projectId?:string; packVersionId?:string; packVersionLabel?:string; javaPath?:string; minMemoryMb?:number; maxMemoryMb?:number; autoMemory?:boolean; authorMemoryMb?:number|null; source: string; path: string; mods: InstalledMod[]; icon?:string };
+type JavaInstallation = {path:string;version:string;major:number};
+type SystemMemory = {totalMb:number;recommendedMb:number;safeMaxMb:number};
+type StorageCandidate = {path:string;instanceCount:number};
+type PackUpdate = {instanceId:string;currentLabel:string;latestLabel:string;gameVersion:string;loader:string};
+type PackUpdateState = {status:"loading"|"current"|"available"|"error"|"untracked";update?:PackUpdate;error?:string};
 type AuthProfile = { id:string; name:string };
 type AuthStatus = { clientId:string; profile:AuthProfile|null; connected:boolean };
 type Page = "Entdecken" | "Meine Instanzen" | "Favoriten" | "Vergleich" | "Einstellungen";
@@ -19,6 +24,7 @@ const instanceName = "modhaven.instances";
 let packs: Pack[] = [];
 let activePage: Page = "Entdecken";
 let busy = false;
+let packUpdateStates:Record<string,PackUpdateState> = {};
 
 app.innerHTML = `
   <div class="shell">
@@ -174,8 +180,14 @@ function render() {
     return;
   }
   const subtitle = activePage === "Favoriten" ? "Deine gespeicherten Modpacks an einem Ort." : activePage === "Vergleich" ? "Vergleiche deine Favoriten nach Quelle, Version und Beliebtheit." : "Alle deine installierten Modpack-Instanzen.";
-  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DEINE BIBLIOTHEK</div><h1>${esc(activePage)}</h1><p>${subtitle}</p></div></div><div class="results-heading"><div><h2>${activePage === "Meine Instanzen" ? "Deine Modpacks" : activePage === "Vergleich" ? "Dein Vergleich" : "Deine Favoriten"}</h2><span class="result-count">${activePage === "Meine Instanzen" ? instances().length : activePage === "Vergleich" ? compare().length : favorites().length} Einträge</span></div>${activePage === "Meine Instanzen" ? `<button class="button primary" id="new-instance">＋ Eigenes Modpack</button>` : ""}</div><div class="pack-grid" id="pack-grid"></div>`;
-  if (activePage === "Meine Instanzen") { renderInstances(); document.querySelector("#new-instance")!.addEventListener("click", createInstanceDialog); return; }
+  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DEINE BIBLIOTHEK</div><h1>${esc(activePage)}</h1><p>${subtitle}</p></div></div><div class="results-heading"><div><h2>${activePage === "Meine Instanzen" ? "Deine Modpacks" : activePage === "Vergleich" ? "Dein Vergleich" : "Deine Favoriten"}</h2><span class="result-count">${activePage === "Meine Instanzen" ? instances().length : activePage === "Vergleich" ? compare().length : favorites().length} Einträge</span></div>${activePage === "Meine Instanzen" ? `<div class="instance-toolbar"><button class="button secondary" id="import-instance">Instanz importieren</button><button class="button secondary" id="check-pack-updates">Modpack-Updates prüfen</button><button class="button primary" id="new-instance">＋ Eigenes Modpack</button></div>` : ""}</div><div class="pack-grid" id="pack-grid"></div>`;
+  if (activePage === "Meine Instanzen") {
+    renderInstances();
+    document.querySelector("#new-instance")!.addEventListener("click", createInstanceDialog);
+    document.querySelector("#import-instance")!.addEventListener("click", importInstance);
+    document.querySelector("#check-pack-updates")!.addEventListener("click", checkPackUpdates);
+    return;
+  }
   const ids = activePage === "Favoriten" ? favorites() : compare();
   const selected = ids.map(id => packs.concat(stored<Pack[]>("modhaven.savedPacks", [])).find(p => key(p) === id)).filter((p): p is Pack => Boolean(p));
   if (activePage === "Vergleich" && selected.length > 0) {
@@ -187,14 +199,21 @@ function renderInstances() {
   const grid = document.querySelector<HTMLElement>("#pack-grid")!;
   const list = instances();
   if (!list.length) {
-    grid.innerHTML = `<div class="empty-state"><div class="empty-mark">✳</div><strong>Deine erste Modpack-Instanz erstellen</strong><span>Wähle Minecraft-Version und Loader, und füge anschließend Mods hinzu.</span><button class="button primary" id="empty-new-instance">＋ Eigenes Modpack erstellen</button></div>`;
+    grid.innerHTML = `<div class="empty-state"><div class="empty-mark">✳</div><strong>Deine erste Modpack-Instanz erstellen</strong><span>Wähle Minecraft-Version und Loader, und füge anschließend Mods hinzu.</span><div class="empty-actions"><button class="button primary" id="empty-new-instance">＋ Eigenes Modpack erstellen</button><button class="button secondary" id="empty-import-instance">Instanz importieren</button></div></div>`;
     grid.querySelector("#empty-new-instance")!.addEventListener("click", createInstanceDialog);
+    grid.querySelector("#empty-import-instance")!.addEventListener("click", importInstance);
     return;
   }
-  grid.innerHTML = `<div class="instances-list">${list.map(i => `<article class="instance-card"><button class="instance-art instance-art-edit" data-instance-icon="${esc(i.id)}" title="Icon ändern">${i.icon ? `<img src="${esc(i.icon)}" alt="">` : "✳"}</button><div class="instance-info"><h3><button class="instance-name-edit" data-instance-rename="${esc(i.id)}" title="Instanz umbenennen">${esc(i.name)}</button></h3><div class="instance-tags"><span>${esc(i.version)}</span><span>${esc(i.loader)}${i.loaderVersion ? ` ${esc(i.loaderVersion)}` : ""}</span><span>${i.mods.filter(m => !m.kind || m.kind === "mod").length} Mods</span><span>${i.mods.filter(m => m.kind === "resourcepack").length} Packs</span><span>${i.mods.filter(m => m.kind === "shader").length} Shader</span></div><div class="instance-path">${esc(i.path)}</div></div><button class="button secondary" data-instance-mods="${esc(i.id)}">Inhalte</button><button class="button primary" data-instance-launch="${esc(i.id)}">▶ Spielen</button></article>`).join("")}</div>`;
+  grid.innerHTML = `<div class="instances-list">${list.map(i => {
+    const update=packUpdateStates[i.id];
+    const updateText=update?.status==="loading"?"Prüfe Modpack-Version …":update?.status==="current"?"Modpack ist aktuell.":update?.status==="available"?`Neue Pack-Version: ${esc(update.update?.latestLabel||"")}${update.update?.gameVersion?` · MC ${esc(update.update.gameVersion)}`:""}${update.update?.loader?` · ${esc(update.update.loader)}`:""}`:update?.status==="untracked"?"Update-Prüfung für diese ältere Instanz nicht verfügbar.":update?.status==="error"?`Update-Prüfung fehlgeschlagen: ${esc(update.error||"")}`:"";
+    return `<article class="instance-card"><button class="instance-art instance-art-edit" data-instance-icon="${esc(i.id)}" title="Icon ändern">${i.icon ? `<img src="${esc(i.icon)}" alt="">` : "✳"}</button><div class="instance-info"><h3><button class="instance-name-edit" data-instance-rename="${esc(i.id)}" title="Instanz umbenennen">${esc(i.name)}</button></h3><div class="instance-tags"><span>${esc(i.version)}</span><span>${esc(i.loader)}${i.loaderVersion ? ` ${esc(i.loaderVersion)}` : ""}</span><span>${i.mods.filter(m => !m.kind || m.kind === "mod").length} Mods</span><span>${i.mods.filter(m => m.kind === "resourcepack").length} Packs</span><span>${i.mods.filter(m => m.kind === "shader").length} Shader</span></div>${updateText?`<div class="instance-update ${update?.status===`error`?`error`:update?.status===`available`?`available`:``}">${updateText}</div>`:""}<div class="instance-path">${esc(i.path)}</div></div><div class="instance-actions"><button class="button secondary" data-instance-mods="${esc(i.id)}">Inhalte</button><button class="button secondary" data-instance-settings="${esc(i.id)}">Einstellungen</button><button class="button secondary" data-instance-export="${esc(i.id)}">Export</button><button class="button primary" data-instance-launch="${esc(i.id)}">▶ Spielen</button></div></article>`;
+  }).join("")}</div>`;
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-mods]").forEach(button => button.addEventListener("click", () => {
     const instance = list.find(i => i.id === button.dataset.instanceMods); if (instance) manageMods(instance);
   }));
+  grid.querySelectorAll<HTMLButtonElement>("[data-instance-settings]").forEach(button=>button.addEventListener("click",()=>{const instance=list.find(i=>i.id===button.dataset.instanceSettings);if(instance)configureInstance(instance);}));
+  grid.querySelectorAll<HTMLButtonElement>("[data-instance-export]").forEach(button=>button.addEventListener("click",()=>{const instance=list.find(i=>i.id===button.dataset.instanceExport);if(instance)void exportInstance(instance);}));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-launch]").forEach(button => button.addEventListener("click",async()=>{
     button.disabled=true;button.textContent="Bereite vor …";
     try{await invoke("launch_instance",{instanceId:button.dataset.instanceLaunch});toast("Minecraft wird gestartet.");}
@@ -205,24 +224,125 @@ function renderInstances() {
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-icon]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceIcon); if(i) changeInstanceIcon(i); }));
 }
 
+async function checkPackUpdates() {
+  const candidates=instances().filter(i=>i.source==="Modrinth"||i.source==="CurseForge");
+  if(!candidates.length){toast("Es gibt keine installierten Modpacks mit Update-Prüfung.");return;}
+  for(const instance of candidates)packUpdateStates[instance.id]=instance.projectId?{status:"loading"}:{status:"untracked"};
+  renderInstances();
+  await Promise.all(candidates.filter(i=>i.projectId).map(async instance=>{
+    try{
+      const update=await invoke<PackUpdate|null>("check_pack_update",{instanceId:instance.id,curseforgeKey:localStorage.getItem(keyName)||""});
+      packUpdateStates[instance.id]=update?{status:"available",update}:{status:"current"};
+    }catch(error){packUpdateStates[instance.id]={status:"error",error:String(error)};}
+  }));
+  renderInstances();
+  const updates=candidates.filter(i=>packUpdateStates[i.id]?.status==="available").length;
+  toast(updates?`${updates} Modpack-Update(s) gefunden. Es wurde nichts automatisch geändert.`:"Update-Prüfung abgeschlossen. Es wurde nichts automatisch geändert.");
+}
+
+async function exportInstance(instance:Instance){
+  showModal(`<div class="modal-head"><span class="modal-symbol">⇧</span><button class="icon-button" id="modal-close">×</button></div><h2>Instanz exportieren</h2><p>Wähle ein Format, das zu deinem Ziel passt. Die Moddateien werden mit exportiert, damit die Instanz auch ohne Kontozugang zu den ursprünglichen Quellen nutzbar bleibt.</p><label class="field-label" for="instance-export-format">Exportformat</label><select class="text-field" id="instance-export-format"><option value="modhaven">Modhaven-Archiv (.zip)</option><option value="curseforge">CurseForge-Format (.zip)</option><option value="modrinth">Modrinth-Format (.mrpack)</option></select><div class="modal-actions"><button class="button quiet" id="export-cancel">Abbrechen</button><button class="button primary" id="export-confirm">Weiter …</button></div>`);
+  modalHost.querySelector("#modal-close")!.addEventListener("click",closeModal);modalHost.querySelector("#export-cancel")!.addEventListener("click",closeModal);
+  modalHost.querySelector("#export-confirm")!.addEventListener("click",async()=>{
+    const format=modalHost.querySelector<HTMLSelectElement>("#instance-export-format")!.value;closeModal();
+    const extension=format==="modrinth"?"mrpack":"zip";const label=format==="modhaven"?"Modhaven-Instanz":format==="curseforge"?"CurseForge-Modpack":"Modrinth-Modpack";
+    try{const destination=await invoke<string|null>("plugin:dialog|save",{options:{title:"Instanz exportieren",defaultPath:`${instance.name}.${format==="modhaven"?"modhaven.":""}${extension}`,filters:[{name:label,extensions:[extension]}]}});if(!destination)return;if(format==="modhaven")await invoke("export_instance_archive",{instanceId:instance.id,destination});else await invoke("export_instance_pack",{instanceId:instance.id,destination,format});toast(`„${instance.name}“ wurde exportiert.`);}
+    catch(error){toast(`Instanz konnte nicht exportiert werden: ${error}`);}
+  });
+}
+
+async function importInstance(){
+  try{
+    const archivePath=await invoke<string|null>("plugin:dialog|open",{options:{directory:false,multiple:false,title:"Modpack oder Instanz importieren",filters:[{name:"Modpack-Archive",extensions:["zip","mrpack"]}]}});
+    if(!archivePath)return;
+    const imported=await invoke<Instance>("import_instance_archive",{archivePath,curseforgeKey:localStorage.getItem(keyName)||""});
+    save(instanceName,[...instances(),imported]);
+    packUpdateStates={};
+    render();
+    toast(`„${imported.name}“ wurde importiert.`);
+  }catch(error){toast(`Instanz konnte nicht importiert werden: ${error}`);}
+}
+
+function requiredJavaMajor(version:string){
+  const parts=version.split(".").map(Number);const minor=parts[1]||0;const patch=parts[2]||0;
+  if((parts[0]||1)>=26)return 25;
+  if(minor>=21||(minor===20&&patch>=5))return 21;
+  if(minor>=18)return 17;
+  if(minor===17)return 16;
+  return 8;
+}
+
+async function configureInstance(instance:Instance){
+  const required=requiredJavaMajor(instance.version);
+  showModal(`<div class="modal-head"><span class="modal-symbol">⚙</span><button class="icon-button" id="modal-close">×</button></div><h2>Instanz-Einstellungen</h2><p>${esc(instance.name)} · benötigt mindestens Java ${required}. Automatisch nutzt Modhaven zuerst eine passende systemweite Java-Installation und lädt nur bei Bedarf eine eigene Laufzeit.</p><label class="field-label" for="instance-java">Java-Auswahl</label><select class="text-field" id="instance-java"><option value="">Automatisch auswählen</option></select><div class="path-picker java-picker"><span class="inline-note" id="java-selected-path">Automatische Auswahl</span><button class="button secondary" id="java-browse">Java-Datei auswählen</button></div><label class="auto-memory-option"><input id="instance-auto-memory" type="checkbox" ${instance.autoMemory!==false?"checked":""}><span><strong>Arbeitsspeicher automatisch anpassen</strong><small>Nutzt die Pack-Autorenempfehlung, falls vorhanden, sonst eine Empfehlung passend zum Systemspeicher.</small></span></label><div class="memory-guidance" id="memory-guidance">Erkenne Systemspeicher …</div><div class="form-columns memory-fields"><label><span class="field-label">Minimaler Arbeitsspeicher (MB)</span><input class="text-field" id="instance-min-memory" type="number" min="512" max="32768" step="512" value="${instance.minMemoryMb||1024}"></label><label><span class="field-label">Maximaler Arbeitsspeicher (MB)</span><input class="text-field" id="instance-max-memory" type="number" min="1024" max="65536" step="512" value="${instance.maxMemoryMb||4096}"></label></div><div class="inline-note">Die Einstellungen gelten nur für diese Instanz.</div><div class="modal-actions"><button class="button quiet" id="instance-settings-cancel">Abbrechen</button><button class="button primary" id="instance-settings-save">Speichern</button></div>`);
+  modalHost.querySelector("#modal-close")!.addEventListener("click",closeModal);
+  modalHost.querySelector("#instance-settings-cancel")!.addEventListener("click",closeModal);
+  const select=modalHost.querySelector<HTMLSelectElement>("#instance-java")!;
+  const pathLabel=modalHost.querySelector<HTMLElement>("#java-selected-path")!;
+  const autoMemory=modalHost.querySelector<HTMLInputElement>("#instance-auto-memory")!;
+  const maxMemory=modalHost.querySelector<HTMLInputElement>("#instance-max-memory")!;
+  const memoryGuidance=modalHost.querySelector<HTMLElement>("#memory-guidance")!;
+  let detectedMemory:SystemMemory={totalMb:8192,recommendedMb:4096,safeMaxMb:6144};
+  let authorMemory=instance.authorMemoryMb||0;
+  let autoRecommended=authorMemory?Math.min(authorMemory,detectedMemory.safeMaxMb):detectedMemory.recommendedMb;
+  const gb=(mb:number)=>`${Math.round(mb/1024*10)/10} GB`;
+  const updateMemoryControls=()=>{maxMemory.disabled=autoMemory.checked;const max=Number(maxMemory.value)||autoRecommended;const warn=!autoMemory.checked&&max>detectedMemory.safeMaxMb;memoryGuidance.classList.toggle("warning",warn);if(warn)memoryGuidance.textContent=`Achtung: ${gb(max)} überschreiten Modhavens Schutzgrenze von ${gb(detectedMemory.safeMaxMb)} (${gb(detectedMemory.totalMb)} erkannt).`;
+    else if(authorMemory)memoryGuidance.textContent=authorMemory>detectedMemory.safeMaxMb?`Pack-Autor empfiehlt ${gb(authorMemory)}. Wegen ${gb(detectedMemory.totalMb)} Systemspeicher begrenzt Modhaven die automatische Zuweisung auf ${gb(autoRecommended)}.`:`Pack-Autor empfiehlt ${gb(authorMemory)}. Modhaven weist automatisch ${gb(autoRecommended)} zu.`;
+    else memoryGuidance.textContent=`Keine Pack-Autorenempfehlung gefunden. Erkannt: ${gb(detectedMemory.totalMb)} RAM · Systemempfehlung: ${gb(autoRecommended)}.`;};
+  autoMemory.addEventListener("change",()=>{if(autoMemory.checked)maxMemory.value=String(autoRecommended);updateMemoryControls();});maxMemory.addEventListener("input",updateMemoryControls);
+  void invoke<SystemMemory>("get_system_memory").then(memory=>{detectedMemory=memory;autoRecommended=authorMemory?Math.min(authorMemory,memory.safeMaxMb):memory.recommendedMb;if(autoMemory.checked)maxMemory.value=String(autoRecommended);updateMemoryControls();}).catch(()=>{memoryGuidance.textContent=authorMemory?`Pack-Autor empfiehlt ${gb(authorMemory)}.`:"Systemspeicher konnte nicht erkannt werden. Die automatische Einstellung nutzt 4 GB.";});
+  if(!authorMemory&&(instance.source==="CurseForge"||instance.source==="Modrinth")&&instance.projectId){void invoke<number|null>("get_pack_memory_recommendation",{instanceId:instance.id,curseforgeKey:localStorage.getItem(keyName)||""}).then(memory=>{if(!memory)return;authorMemory=memory;instance.authorMemoryMb=memory;save(instanceName,instances().map(i=>i.id===instance.id?instance:i));autoRecommended=Math.min(authorMemory,detectedMemory.safeMaxMb);if(autoMemory.checked)maxMemory.value=String(autoRecommended);updateMemoryControls();}).catch(()=>{});}
+  try{
+    const installations=await invoke<JavaInstallation[]>("get_java_installations");
+    select.innerHTML=`<option value="">Automatisch auswählen (Java ${required}+)</option>`+installations.map(java=>`<option value="${esc(java.path)}" ${java.major<required?"disabled":""}>Java ${java.major} · ${esc(java.version)} · ${esc(java.path)}${java.major<required?" (nicht kompatibel)":""}</option>`).join("");
+    if(instance.javaPath&&!installations.some(j=>j.path===instance.javaPath))select.insertAdjacentHTML("beforeend",`<option value="${esc(instance.javaPath)}">Gespeichert: ${esc(instance.javaPath)}</option>`);
+    select.value=instance.javaPath||"";
+  }catch(error){select.innerHTML=`<option value="">Automatisch auswählen (Java ${required}+)</option>`;if(instance.javaPath)select.insertAdjacentHTML("beforeend",`<option value="${esc(instance.javaPath)}">Gespeicherte Auswahl</option>`);select.value=instance.javaPath||"";toast(`Java-Installationen konnten nicht geladen werden: ${error}`);}
+  const updateJavaLabel=()=>{pathLabel.textContent=select.value?`Ausgewählt: ${select.value}`:`Automatische Auswahl · Java ${required}+`;};
+  select.addEventListener("change",updateJavaLabel);updateJavaLabel();
+  modalHost.querySelector("#java-browse")!.addEventListener("click",async()=>{
+    try{const path=await invoke<string|null>("plugin:dialog|open",{options:{directory:false,multiple:false,title:"Java-Programm auswählen"}});if(path){let option=Array.from(select.options).find(o=>o.value===path);if(!option){option=new Option(`Java-Datei · ${path}`,path);select.add(option);}select.value=path;updateJavaLabel();}}
+    catch(error){toast(`Dateiauswahl konnte nicht geöffnet werden: ${error}`);}
+  });
+  modalHost.querySelector("#instance-settings-save")!.addEventListener("click",async()=>{
+    const minMemoryMb=Number(modalHost.querySelector<HTMLInputElement>("#instance-min-memory")!.value);
+    const maxMemoryMb=Number(modalHost.querySelector<HTMLInputElement>("#instance-max-memory")!.value);
+    const autoMemoryEnabled=autoMemory.checked;
+    const button=modalHost.querySelector<HTMLButtonElement>("#instance-settings-save")!;button.disabled=true;button.textContent="Speichere …";
+    try{const updated=await invoke<Instance>("save_instance_settings",{instanceId:instance.id,javaPath:select.value,minMemoryMb,maxMemoryMb,autoMemory:autoMemoryEnabled});save(instanceName,instances().map(i=>i.id===updated.id?updated:i));closeModal();render();toast("Instanz-Einstellungen gespeichert.");}
+    catch(error){button.disabled=false;button.textContent="Erneut versuchen";toast(String(error));}
+  });
+}
+
 async function openStorageDialog() {
   let current = "";
   try { current = await invoke<string>("get_storage_location"); } catch (e) { toast(`Speicherort konnte nicht gelesen werden: ${e}`); return; }
-  showModal(`<div class="modal-head"><span class="modal-symbol">▣</span><button class="icon-button" id="modal-close">×</button></div><h2>Speicherort ändern</h2><p>Modhaven verschiebt deine vorhandenen Instanzen einschließlich Mods, Ressourcenpaketen und Shadern in den neuen Ordner. Neue Inhalte werden dort gespeichert.</p><label class="field-label" for="storage-path">Zielordner</label><div class="path-picker"><input class="text-field" id="storage-path" value="${esc(current)}" readonly><button class="button secondary" id="storage-browse">Durchsuchen …</button></div><div class="inline-note">Modhaven legt im gewählten Ordner den Unterordner „instances“ an.</div><div class="modal-actions"><button class="button quiet" id="storage-cancel">Abbrechen</button><button class="button primary" id="storage-move">Daten verschieben</button></div>`);
+  showModal(`<div class="modal-head"><span class="modal-symbol">▣</span><button class="icon-button" id="modal-close">×</button></div><h2>Speicherort verbinden</h2><p>Du kannst Instanzen auf ein anderes Laufwerk verschieben oder einen vorhandenen Modhaven-Ordner wieder verbinden, zum Beispiel nach einer Windows-Neuinstallation oder unter Linux im Dual-Boot.</p><label class="field-label" for="storage-path">Modhaven-Datenordner</label><div class="path-picker"><input class="text-field" id="storage-path" value="${esc(current)}" readonly><button class="button secondary" id="storage-browse">Ordner wählen …</button></div><div id="storage-scan-results"></div><div class="path-picker"><button class="button secondary" id="storage-scan">Vorhandene Instanzen suchen</button><span class="inline-note">Die App-Einstellungen bleiben auf diesem Betriebssystem.</span></div><div class="inline-note">Neue Daten liegen im Unterordner „instances“. Wenn dort bereits Modhaven-Instanzen gefunden werden, verbindet Modhaven sie ohne Kopie.</div><div class="modal-actions"><button class="button quiet" id="storage-cancel">Abbrechen</button><button class="button primary" id="storage-move">Ordner verwenden</button></div>`);
   modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
   modalHost.querySelector("#storage-cancel")!.addEventListener("click", closeModal);
   modalHost.querySelector("#storage-browse")!.addEventListener("click", async () => {
     try { const path=await invoke<string|null>("plugin:dialog|open",{options:{directory:true,multiple:false,title:"Modhaven-Speicherort auswählen",defaultPath:current}}); if(path) modalHost.querySelector<HTMLInputElement>("#storage-path")!.value=path; }
     catch(e){toast(`Ordnerauswahl konnte nicht geöffnet werden: ${e}`);}
   });
+  modalHost.querySelector("#storage-scan")!.addEventListener("click", async () => {
+    const scanButton=modalHost.querySelector<HTMLButtonElement>("#storage-scan")!;scanButton.disabled=true;scanButton.textContent="Suche …";
+    try{
+      const start=await invoke<string|null>("plugin:dialog|open",{options:{directory:true,multiple:false,title:"Laufwerk oder Ordner durchsuchen",defaultPath:current}});
+      if(!start)return;
+      const found=await invoke<StorageCandidate[]>("scan_storage_folders",{searchPath:start});
+      const results=modalHost.querySelector<HTMLElement>("#storage-scan-results")!;
+      if(!found.length){results.innerHTML=`<div class="memory-guidance">Keine vorhandenen Modhaven-Instanzen in diesem Ordner gefunden.</div>`;return;}
+      results.innerHTML=`<div class="storage-found-heading">Gefundene Modhaven-Ordner</div>${found.map((item,index)=>`<button class="storage-found-item" data-storage-candidate="${index}"><span>${esc(item.path)}</span><strong>${item.instanceCount} Instanz${item.instanceCount===1?"":"en"}</strong></button>`).join("")}`;
+      results.querySelectorAll<HTMLButtonElement>("[data-storage-candidate]").forEach(button=>button.addEventListener("click",()=>{const item=found[Number(button.dataset.storageCandidate)];modalHost.querySelector<HTMLInputElement>("#storage-path")!.value=item.path;}));
+    }catch(error){toast(`Suche fehlgeschlagen: ${error}`);}
+    finally{scanButton.disabled=false;scanButton.textContent="Vorhandene Instanzen suchen";}
+  });
   modalHost.querySelector("#storage-move")!.addEventListener("click", async () => {
     const location = modalHost.querySelector<HTMLInputElement>("#storage-path")!.value.trim();
     const button=modalHost.querySelector<HTMLButtonElement>("#storage-move")!; button.disabled=true; button.textContent="Verschiebe Daten …";
     try {
       const moved=await invoke<Instance[]>("set_storage_location", {location});
-      const old=instances();
-      const updated=old.map(item=>moved.find(i=>i.id===item.id) ?? item);
-      save(instanceName, updated); closeModal(); render(); toast(`Speicherort geändert. ${moved.length} Instanzen wurden verschoben.`);
+      save(instanceName, moved); closeModal(); render(); toast(`Speicherort verbunden. ${moved.length} Instanzen sind bereit.`);
     } catch(error) { button.disabled=false; button.textContent="Erneut versuchen"; toast(`Speicherort konnte nicht geändert werden: ${error}`); }
   });
 }
@@ -336,10 +456,12 @@ function createInstanceDialog() {
   });
 }
 
-function manageMods(instance: Instance) {
+async function manageMods(instance: Instance) {
+  try{instance.mods=await invoke<InstalledMod[]>("list_instance_mods",{instanceId:instance.id});save(instanceName,instances().map(i=>i.id===instance.id?instance:i));}
+  catch(error){toast(`Instanzinhalte konnten nicht geladen werden: ${error}`);return;}
   let activeKind = "mod";
   const labels: Record<string,string> = {mod:"Mods",resourcepack:"Ressourcenpakete",shader:"Shader"};
-  showModal(`<div class="modal-head"><span class="modal-source green">${esc(instance.version)} · ${esc(instance.loader)} ${esc(instance.loaderVersion || "")}</span><button class="icon-button" id="modal-close">×</button></div><h2>Inhalte verwalten</h2><p>${esc(instance.name)} · Inhalte werden passend zu Minecraft ${esc(instance.version)} gesucht.</p>
+  showModal(`<div class="modal-head"><span class="modal-source green">${esc(instance.version)} · ${esc(instance.loader)} ${esc(instance.loaderVersion || "")}</span><button class="icon-button" id="modal-close">×</button></div><h2>Inhalte verwalten</h2><p>${esc(instance.name)} · Inhalte werden passend zu Minecraft ${esc(instance.version)} gesucht. Das Ausschalten einer Mod kann abhängige Mods oder Pack-Funktionen beeinträchtigen.</p>
     <div class="content-tabs">${Object.entries(labels).map(([id,label])=>`<button class="button secondary content-tab ${id===activeKind?"chosen":""}" data-kind="${id}">${label}</button>`).join("")}</div>
     <form class="mod-search" id="mod-search-form"><input class="text-field" id="mod-query" placeholder="${labels[activeKind]} suchen …"><button class="button primary">Suchen</button></form>
     <div class="mod-columns"><section><div class="mod-section-title">In deiner Instanz <span id="installed-count"></span></div><div class="mod-list" id="installed-mods"></div></section><section><div class="mod-section-title">Suchergebnisse <span id="mod-result-count"></span></div><div class="mod-list" id="mod-results"><div class="mod-empty">Suche nach einem Mod, den du hinzufügen möchtest.</div></div></section></div>`);
@@ -354,11 +476,18 @@ function renderInstalledMods(instance: Instance, kind = "mod") {
   const host = modalHost.querySelector<HTMLElement>("#installed-mods"); if (!host) return;
   const content = instance.mods.filter(item => (item.kind || "mod") === kind);
   modalHost.querySelector("#installed-count")!.textContent = String(content.length);
-  host.innerHTML = content.length ? content.map(mod => `<div class="mod-row installed-mod"><div class="mod-avatar">${mod.icon?`<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">`:"⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.versionLabel || "Version unbekannt")} · ${esc(mod.fileName)}</span></div><button class="button secondary change-version" data-file="${esc(mod.fileName)}">Version</button><button class="icon-button remove-mod" data-file="${esc(mod.fileName)}" title="Entfernen">×</button></div>`).join("") : `<div class="mod-empty">Noch keine ${kind === "mod" ? "Mods" : kind === "shader" ? "Shader" : "Ressourcenpakete"} hinzugefügt.</div>`;
-  const missing=content.filter(mod=>!mod.icon&&!mod.iconChecked);
+  host.innerHTML = content.length ? content.map(mod => {const canChange=Boolean(mod.id&&(mod.source==="Modrinth"||mod.source==="CurseForge"));const enabled=mod.enabled!==false;return `<div class="mod-row installed-mod ${enabled?"":"mod-disabled"}"><div class="mod-avatar">${mod.icon?`<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">`:"⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.versionLabel || "Version unbekannt")} · ${esc(mod.fileName)}${enabled?"":" · Ausgeschaltet"}</span></div>${kind==="mod"?`<button class="button secondary toggle-mod" data-file="${esc(mod.fileName)}">${enabled?"Ausschalten":"Einschalten"}</button>`:""}${canChange?`<button class="button secondary change-version" data-file="${esc(mod.fileName)}">Version</button>`:""}<button class="icon-button remove-mod" data-file="${esc(mod.fileName)}" title="Entfernen">×</button></div>`;}).join("") : `<div class="mod-empty">Noch keine ${kind === "mod" ? "Mods" : kind === "shader" ? "Shader" : "Ressourcenpakete"} hinzugefügt.</div>`;
+  const missing=content.filter(mod=>Boolean(mod.id&&(mod.source==="Modrinth"||mod.source==="CurseForge"))&&!mod.icon&&!mod.iconChecked);
   if(missing.length)void Promise.all(missing.map(async mod=>{try{mod.icon=await invoke<string>("get_project_icon",{source:mod.source,projectId:mod.id,curseforgeKey:localStorage.getItem(keyName)||""});}catch{}mod.iconChecked=true;})).then(()=>{save(instanceName,instances().map(item=>item.id===instance.id?instance:item));renderInstalledMods(instance,kind);});
   host.querySelectorAll<HTMLButtonElement>(".change-version").forEach(button=>button.addEventListener("click",()=>{const item=content.find(m=>m.fileName===button.dataset.file);if(item)changeContentVersion(instance,item,kind);}));
-  host.querySelectorAll<HTMLButtonElement>("[data-file]").forEach(button => button.addEventListener("click", async () => {
+  host.querySelectorAll<HTMLButtonElement>(".toggle-mod").forEach(button=>button.addEventListener("click",async()=>{
+    const item=content.find(m=>m.fileName===button.dataset.file);if(!item)return;
+    const enabled=item.enabled===false;
+    button.disabled=true;
+    try{await invoke("set_mod_enabled",{instanceId:instance.id,fileName:item.fileName,enabled});item.enabled=enabled;save(instanceName,instances().map(i=>i.id===instance.id?instance:i));renderInstalledMods(instance,kind);toast(enabled?`${item.title} wurde eingeschaltet.`:`${item.title} wurde ausgeschaltet.`);}
+    catch(error){button.disabled=false;toast(`Mod-Status konnte nicht geändert werden: ${error}`);}
+  }));
+  host.querySelectorAll<HTMLButtonElement>(".remove-mod").forEach(button => button.addEventListener("click", async () => {
     const fileName = button.dataset.file!;
     try {
       await invoke("remove_mod", { instanceId: instance.id, fileName, kind });
@@ -418,9 +547,11 @@ function install(pack: Pack) {
   modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
   modalHost.querySelector("#install-cancel")!.addEventListener("click", closeModal);
   let releaseLoaded = false;
-  void invoke<{id:string;label:string;gameVersion:string;loader:string}[]>("get_pack_versions", { pack, curseforgeKey: localStorage.getItem(keyName) || "" }).then(releases => {
+  let releases: {id:string;label:string;gameVersion:string;loader:string}[]=[];
+  void invoke<{id:string;label:string;gameVersion:string;loader:string}[]>("get_pack_versions", { pack, curseforgeKey: localStorage.getItem(keyName) || "" }).then(loaded => {
+    releases=loaded;
     const select = modalHost.querySelector<HTMLSelectElement>("#pack-release"); if (!select) return;
-    select.innerHTML = releases.map(r => `<option value="${esc(r.id)}">${esc(r.label)}${r.gameVersion ? ` · MC ${esc(r.gameVersion)}` : ""}${r.loader ? ` · ${esc(r.loader)}` : ""}</option>`).join(""); releaseLoaded = true;
+    select.innerHTML = loaded.map(r => `<option value="${esc(r.id)}">${esc(r.label)}${r.gameVersion ? ` · MC ${esc(r.gameVersion)}` : ""}${r.loader ? ` · ${esc(r.loader)}` : ""}</option>`).join(""); releaseLoaded = true;
   }).catch(error => { const select=modalHost.querySelector<HTMLSelectElement>("#pack-release"); if(select) select.innerHTML=`<option value="">${esc(String(error))}</option>`; });
   modalHost.querySelector("#install-confirm")!.addEventListener("click", async () => {
     const selectedRelease = modalHost.querySelector<HTMLSelectElement>("#pack-release")!.value;
@@ -428,7 +559,8 @@ function install(pack: Pack) {
     const instanceLabel = modalHost.querySelector<HTMLInputElement>("#pack-instance-name")!.value.trim() || pack.title;
     const button = modalHost.querySelector<HTMLButtonElement>("#install-confirm")!; button.disabled = true; button.textContent = "Lade Pack-Dateien …";
     try {
-      const installed = await invoke<Instance>("install_pack", { pack, instanceName: instanceLabel, curseforgeKey: localStorage.getItem(keyName) || "", packVersionId: selectedRelease });
+      const packVersionLabel=releases.find(r=>r.id===selectedRelease)?.label||"";
+      const installed = await invoke<Instance>("install_pack", { pack, instanceName: instanceLabel, curseforgeKey: localStorage.getItem(keyName) || "", packVersionId: selectedRelease, packVersionLabel });
       save(instanceName, [...instances(), installed]); closeModal(); activePage = "Meine Instanzen"; document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.getAttribute("data-page") === activePage)); render(); toast(`„${instanceLabel}“ wurde installiert.`);
     } catch (error) { button.disabled = false; button.textContent = "Erneut versuchen"; toast(`Installation fehlgeschlagen: ${error}`); }
   });

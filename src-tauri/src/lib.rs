@@ -1,7 +1,7 @@
 use futures_util::{join, stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, io::Cursor, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
 use tauri::Manager;
 use mc_launcher_core::{account::Account, auth::microsoft_account as msa, launcher::Launcher, install::InstallRequest, loader::{common::{LoaderSpec, LoaderVersion}}, command::builder::LaunchOptions};
 
@@ -56,6 +56,8 @@ struct InstalledMod {
     version_label: String,
     #[serde(default)]
     icon: String,
+    #[serde(default = "default_enabled")]
+    enabled: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -67,12 +69,87 @@ struct InstanceInfo {
     loader: String,
     #[serde(default)]
     loader_version: String,
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    pack_version_id: String,
+    #[serde(default)]
+    pack_version_label: String,
+    #[serde(default)]
+    java_path: String,
+    #[serde(default = "default_min_memory")]
+    min_memory_mb: u32,
+    #[serde(default = "default_max_memory")]
+    max_memory_mb: u32,
+    #[serde(default = "default_auto_memory")]
+    auto_memory: bool,
+    #[serde(default)]
+    author_memory_mb: Option<u32>,
     source: String,
     path: String,
     mods: Vec<InstalledMod>,
     #[serde(default)]
     icon: String,
 }
+
+fn default_enabled() -> bool { true }
+fn default_min_memory() -> u32 { 1024 }
+fn default_max_memory() -> u32 { 4096 }
+fn default_auto_memory() -> bool { false }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemMemory { total_mb: u64, recommended_mb: u32, safe_max_mb: u32 }
+
+#[cfg(target_os = "windows")]
+fn total_physical_memory_bytes() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatusEx { length: u32, memory_load: u32, total_phys: u64, avail_phys: u64, total_page_file: u64, avail_page_file: u64, total_virtual: u64, avail_virtual: u64, avail_extended_virtual: u64 }
+    #[link(name = "kernel32")]
+    unsafe extern "system" { fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32; }
+    let mut status = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, memory_load: 0, total_phys: 0, avail_phys: 0, total_page_file: 0, avail_page_file: 0, total_virtual: 0, avail_virtual: 0, avail_extended_virtual: 0 };
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.total_phys)
+}
+
+#[cfg(target_os = "linux")]
+fn total_physical_memory_bytes() -> Option<u64> {
+    let line = fs::read_to_string("/proc/meminfo").ok()?.lines().find(|line| line.starts_with("MemTotal:"))?;
+    line.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(1024)
+}
+
+#[cfg(target_os = "macos")]
+fn total_physical_memory_bytes() -> Option<u64> {
+    use std::ffi::CString;
+    let name = CString::new("hw.memsize").ok()?;
+    let mut bytes = 0u64; let mut size = std::mem::size_of::<u64>();
+    unsafe extern "C" { fn sysctlbyname(name: *const i8, oldp: *mut u8, oldlenp: *mut usize, newp: *mut u8, newlen: usize) -> i32; }
+    (unsafe { sysctlbyname(name.as_ptr(), (&mut bytes as *mut u64).cast(), &mut size, std::ptr::null_mut(), 0) } == 0).then_some(bytes)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn total_physical_memory_bytes() -> Option<u64> { None }
+
+fn recommended_memory_mb(total_mb: u64) -> u32 {
+    4096u64.min(safe_memory_limit_mb(total_mb) as u64).max(1024) as u32
+}
+
+fn safe_memory_limit_mb(total_mb: u64) -> u32 {
+    total_mb.saturating_sub(2048).min(total_mb.saturating_mul(3) / 4).max(1024) as u32
+}
+
+#[tauri::command]
+fn get_system_memory() -> SystemMemory {
+    let total_mb = total_physical_memory_bytes().unwrap_or(8 * 1024 * 1024 * 1024) / (1024 * 1024);
+    SystemMemory { total_mb, recommended_mb: recommended_memory_mb(total_mb), safe_max_mb: safe_memory_limit_mb(total_mb) }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JavaInstallation { path: String, version: String, major: u32 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackUpdate { instance_id: String, current_label: String, latest_label: String, game_version: String, loader: String }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,11 +180,23 @@ struct ContentRelease { id: String, label: String, file_name: String }
 fn default_content_kind() -> String { "mod".into() }
 
 fn auth_entry() -> Result<keyring::Entry, String> { keyring::Entry::new("Modhaven", "microsoft-refresh-token").map_err(|e| e.to_string()) }
-fn auth_profile_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("microsoft-profile.json")) }
+fn modhaven_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&config).map_err(|e| e.to_string())?;
+    let legacy = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    if legacy != config {
+        for name in ["microsoft-client-id.txt", "microsoft-profile.json", "storage-root.txt"] {
+            let old = legacy.join(name); let new = config.join(name);
+            if !new.exists() && old.is_file() { let _ = fs::copy(old, new); }
+        }
+    }
+    Ok(config)
+}
+fn auth_profile_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(modhaven_config_dir(app)?.join("microsoft-profile.json")) }
 
 #[tauri::command]
 fn get_auth_status(app: tauri::AppHandle) -> Result<AuthStatus, String> {
-    let dir=app.path().app_data_dir().map_err(|e|e.to_string())?; fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+    let dir=modhaven_config_dir(&app)?;
     let client_id=fs::read_to_string(dir.join("microsoft-client-id.txt")).unwrap_or_default();
     let profile=fs::read(auth_profile_path(&app)?).ok().and_then(|data|serde_json::from_slice(&data).ok());
     let connected=auth_entry().ok().and_then(|entry|entry.get_password().ok()).is_some();
@@ -117,7 +206,7 @@ fn get_auth_status(app: tauri::AppHandle) -> Result<AuthStatus, String> {
 #[tauri::command]
 async fn save_microsoft_client_id(app: tauri::AppHandle, client_id: String) -> Result<(), String> {
     let value=client_id.trim(); if value.len()<20 || !value.contains('-') { return Err("Die App-ID sieht ungültig aus. Bitte kopiere die Anwendungs-ID aus der App-Registrierung.".into()); }
-    let path=app.path().app_data_dir().map_err(|e|e.to_string())?; fs::create_dir_all(&path).map_err(|e|e.to_string())?;
+    let path=modhaven_config_dir(&app)?;
     fs::write(path.join("microsoft-client-id.txt"),value).map_err(|e|e.to_string())
 }
 
@@ -175,11 +264,40 @@ fn required_java(version:&str)->u32 {
     if parts.first().copied().unwrap_or(1)>=26 {25} else if minor>=21 || (minor==20 && patch>=5) {21} else if minor>=18 {17} else if minor==17 {16} else {8}
 }
 
-fn find_compatible_java(major:u32)->Result<PathBuf,String>{
-    let candidates:Vec<PathBuf>=if cfg!(windows){Command::new("where.exe").arg("java.exe").output().ok().filter(|o|o.status.success()).map(|o|String::from_utf8_lossy(&o.stdout).lines().map(PathBuf::from).collect()).unwrap_or_default()}else{vec![PathBuf::from("java")]};
-    for executable in candidates { let output=Command::new(&executable).arg("-version").output(); if let Ok(out)=output { let text=format!("{}{}",String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr)); let marker=text.split("version ").nth(1).unwrap_or("").trim_matches(['"',' ']); let found=if marker.starts_with("1."){marker.split('.').nth(1).and_then(|x|x.parse().ok()).unwrap_or(0)}else{marker.split('.').next().and_then(|x|x.parse().ok()).unwrap_or(0)}; if found>=major{return Ok(executable);} } }
-    Err(format!("Für Minecraft {major} ist Java {major} oder neuer erforderlich. Modhaven hat keine passende systemweite Java-Installation gefunden. Bitte installiere Java {major} und starte Modhaven neu."))
+fn java_installations() -> Vec<JavaInstallation> {
+    let executable = if cfg!(windows) { "where.exe" } else { "which" };
+    let java_name = if cfg!(windows) { "java.exe" } else { "java" };
+    let mut candidates = Command::new(executable).args(if cfg!(windows) { vec![java_name] } else { vec!["-a", java_name] }).output().ok()
+        .filter(|output| output.status.success()).map(|output| String::from_utf8_lossy(&output.stdout).lines().map(PathBuf::from).collect::<Vec<_>>()).unwrap_or_default();
+    if let Some(home) = std::env::var_os("JAVA_HOME") { candidates.push(PathBuf::from(home).join("bin").join(java_name)); }
+    let mut found = Vec::new();
+    for path in candidates {
+        let Some((raw, major)) = inspect_java(&path) else { continue; };
+        let path_text = path.to_string_lossy().to_string();
+        if found.iter().any(|entry: &JavaInstallation| entry.path.eq_ignore_ascii_case(&path_text)) { continue; }
+        found.push(JavaInstallation { path: path_text, version: raw.to_string(), major });
+    }
+    found.sort_by(|a, b| b.major.cmp(&a.major).then_with(|| a.path.cmp(&b.path)));
+    found
 }
+
+fn inspect_java(path: &Path) -> Option<(String, u32)> {
+    let output = Command::new(path).arg("-version").output().ok()?;
+    if !output.status.success() { return None; }
+    let version_text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let raw = version_text.split("version ").nth(1)?.trim().trim_start_matches(['"', '\'']).split(['"', '\'', ' ', '\r', '\n']).next()?;
+    let parts = raw.split('.').collect::<Vec<_>>();
+    let major = if parts.first() == Some(&"1") { parts.get(1) } else { parts.first() }?.parse::<u32>().ok()?;
+    Some((raw.to_string(), major))
+}
+
+fn find_compatible_java(major:u32)->Result<PathBuf,String>{
+    java_installations().into_iter().find(|java| java.major >= major).map(|java| PathBuf::from(java.path))
+        .ok_or_else(||format!("Für Minecraft wird Java {major} oder neuer benötigt. Es wurde keine passende systemweite Java-Installation gefunden."))
+}
+
+#[tauri::command]
+fn get_java_installations() -> Vec<JavaInstallation> { java_installations() }
 
 #[tauri::command]
 async fn launch_instance(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
@@ -198,19 +316,31 @@ fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
     launcher.install(InstallRequest::vanilla(&info.version)).map_err(|e|format!("Minecraft-Dateien konnten nicht vorbereitet werden: {e}"))?;
     let java_info=mc_launcher_core::runtime::get_version_runtime_information(&info.version,&mc_dir);
     let java_major=java_info.as_ref().map(|v|v.java_major_version as u32).unwrap_or_else(||required_java(&info.version));
-    let java=match find_compatible_java(java_major){Ok(path)=>path,Err(_)=>{
+    let java=if !info.java_path.trim().is_empty() {
+        let path=PathBuf::from(&info.java_path);
+        let (_, found_major)=inspect_java(&path).ok_or_else(||format!("Die ausgewählte Java-Datei kann nicht gestartet werden: {}",info.java_path))?;
+        if found_major<java_major{return Err(format!("Diese Instanz benötigt Java {java_major} oder neuer. Die ausgewählte Installation ist Java {found_major}."));}
+        path
+    } else { match find_compatible_java(java_major){Ok(path)=>path,Err(_)=>{
         let runtime_name=java_info.map(|v|v.name).ok_or_else(||format!("Java {java_major} wird benötigt, aber Mojang hat keine passende Laufzeit für Minecraft {} bereitgestellt.",info.version))?;
-        let runtime_root=PathBuf::from(get_storage_location(app.clone())?);
+        let runtime_root=app.path().app_data_dir().map_err(|e|e.to_string())?.join("runtimes");
         let path=mc_launcher_core::runtime::get_executable_path(&runtime_name,&runtime_root);
         if path.as_ref().is_none_or(|p|!p.is_file()){
             mc_launcher_core::runtime::install_jvm_runtime(&runtime_name,&runtime_root,&mc_launcher_core::types::CallbackDict::default()).map_err(|e|format!("Java {java_major} wird benötigt. Die passende Java-Laufzeit konnte nicht heruntergeladen werden: {e}"))?;
         }
         mc_launcher_core::runtime::get_executable_path(&runtime_name,&runtime_root).ok_or_else(||format!("Die verwaltete Java-{java_major}-Laufzeit wurde installiert, aber ihre Startdatei fehlt."))?
-    }};
+    }}};
     let loader=match info.loader.to_ascii_lowercase().as_str(){"fabric"=>Some(LoaderSpec::Fabric{version:if info.loader_version.is_empty(){LoaderVersion::LatestStable}else{LoaderVersion::Exact(info.loader_version.clone())}}),"quilt"=>Some(LoaderSpec::Quilt{version:if info.loader_version.is_empty(){LoaderVersion::LatestStable}else{LoaderVersion::Exact(info.loader_version.clone())}}),"forge"=>Some(LoaderSpec::Forge{version:if info.loader_version.is_empty(){LoaderVersion::Latest}else{LoaderVersion::Exact(info.loader_version.clone())}}),"neoforge"=>Some(LoaderSpec::NeoForge{version:if info.loader_version.is_empty(){LoaderVersion::Latest}else{LoaderVersion::Exact(info.loader_version.clone())}}),_=>None};
     let install=launcher.install(InstallRequest{minecraft_version:info.version.clone(),loader,java_executable:Some(java.clone()),java:mc_launcher_core::install::JavaInstallPolicy::Auto}).map_err(|e|format!("Minecraft konnte nicht vorbereitet werden: {e}"))?;
     let version=launcher.load_version(&install.version_id).map_err(|e|e.to_string())?;
-    let command=launcher.build_launch_command_from_version(&version,LaunchOptions{account,java_executable:Some(java),game_directory:Some(mc_dir),launcher_name:"Modhaven".into(),launcher_version:"0.3".into(),..Default::default()}).map_err(|e|e.to_string())?;
+    let mut command=launcher.build_launch_command_from_version(&version,LaunchOptions{account,java_executable:Some(java),game_directory:Some(mc_dir),launcher_name:"Modhaven".into(),launcher_version:"0.3".into(),..Default::default()}).map_err(|e|e.to_string())?;
+    command.args.retain(|arg| !arg.starts_with("-Xms") && !arg.starts_with("-Xmx"));
+    let system_memory = get_system_memory();
+    let max_memory_mb = if info.auto_memory {
+        info.author_memory_mb.unwrap_or(system_memory.recommended_mb).min(system_memory.safe_max_mb).max(1024)
+    } else { info.max_memory_mb };
+    command.args.insert(0, format!("-Xmx{}M", max_memory_mb));
+    command.args.insert(0, format!("-Xms{}M", info.min_memory_mb));
     let mut child=Command::new(&command.executable).args(&command.args).current_dir(&command.working_dir).envs(command.env).spawn().map_err(|e|format!("Minecraft konnte nicht gestartet werden: {e}"))?;
     std::thread::spawn(move||{let _=child.wait();}); Ok(())
 }
@@ -221,6 +351,59 @@ fn text(value: &Value, key: &str) -> String {
 
 fn number(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or_default()
+}
+
+fn parse_author_memory_mb(description: &str) -> Option<u32> {
+    let lower = description.to_lowercase();
+    let labels = ["recommended memory allocation", "recommended memory", "recommended ram", "memory recommendation", "ram recommendation", "recommended:"];
+    for label in labels {
+        let Some(at) = lower.find(label) else { continue; };
+        let tail = lower[at + label.len()..].chars().take(100).collect::<String>();
+        let Some(start) = tail.find(|c: char| c.is_ascii_digit()) else { continue; };
+        let number_end = tail[start..].find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).map(|i| start + i).unwrap_or(tail.len());
+        let Ok(value) = tail[start..number_end].replace(',', ".").parse::<f64>() else { continue; };
+        let unit = tail[number_end..].trim_start();
+        let mb = if unit.starts_with("gb") || unit.starts_with('g') { value * 1024.0 }
+            else if unit.starts_with("mb") || unit.starts_with('m') { value }
+            else { continue; };
+        let result = mb.round() as u32;
+        if (512..=65536).contains(&result) { return Some(result); }
+    }
+    None
+}
+
+fn curseforge_manifest_memory_mb(manifest: &Value) -> Option<u32> {
+    let mb = manifest.get("minecraft")?.get("recommendedRam")?.as_u64()?;
+    (512..=65536).contains(&mb).then_some(mb as u32)
+}
+
+async fn get_author_memory_recommendation(client: &reqwest::Client, pack: &Pack, key: &str) -> Option<u32> {
+    if let Some(value) = parse_author_memory_mb(&pack.description) { return Some(value); }
+    let body = if pack.source == "Modrinth" {
+        let data: Value = client.get(format!("https://api.modrinth.com/v2/project/{}", pack.id)).send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+        text(&data, "body")
+    } else if pack.source == "CurseForge" && !key.trim().is_empty() {
+        let data: Value = client.get(format!("https://api.curseforge.com/v1/mods/{}/description", pack.id)).header("x-api-key", key).send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+        data.get("data").and_then(Value::as_str).unwrap_or_default().to_string()
+    } else { String::new() };
+    parse_author_memory_mb(&body)
+}
+
+#[tauri::command]
+async fn get_pack_memory_recommendation(app: tauri::AppHandle, instance_id: String, curseforge_key: String) -> Result<Option<u32>, String> {
+    let base = instance_path(&app, &instance_id)?;
+    let manifest = base.join("modhaven-instance.json");
+    let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if let Some(value) = info.author_memory_mb { return Ok(Some(value)); }
+    if !["CurseForge", "Modrinth"].contains(&info.source.as_str()) || info.project_id.is_empty() { return Ok(None); }
+    let pack = Pack { source:info.source.clone(), id:info.project_id.clone(), slug:String::new(), title:info.name.clone(), description:String::new(), icon:String::new(), url:String::new(), downloads:0, version:info.version.clone(), loader:info.loader.clone(), score:0 };
+    let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (memory recommendation)").build().map_err(|e| e.to_string())?;
+    let recommendation = get_author_memory_recommendation(&client, &pack, &curseforge_key).await;
+    if let Some(value) = recommendation {
+        info.author_memory_mb = Some(value);
+        fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    }
+    Ok(recommendation)
 }
 
 async fn search_modrinth(query: &str, version: &str, loader: &str, project_type: &str) -> Result<Vec<Pack>, String> {
@@ -401,9 +584,10 @@ fn safe_component(value: &str) -> String {
 }
 
 fn instances_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let setting = app_data.join("storage-root.txt");
-    let root = fs::read_to_string(&setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or(app_data);
+    let app_config = modhaven_config_dir(app)?;
+    let setting = app_config.join("storage-root.txt");
+    let default_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let root = fs::read_to_string(&setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or(default_data);
     let path = root.join("instances");
     fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     Ok(path)
@@ -433,52 +617,107 @@ fn validate_folder_name(name:&str)->Result<(),String>{
 
 #[tauri::command]
 fn get_storage_location(app: tauri::AppHandle) -> Result<String, String> {
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let setting = app_data.join("storage-root.txt");
-    let root = fs::read_to_string(setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| app_data.to_string_lossy().to_string());
+    let app_config = modhaven_config_dir(&app)?;
+    let setting = app_config.join("storage-root.txt");
+    let root = fs::read_to_string(setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or(app.path().app_data_dir().map_err(|e|e.to_string())?.to_string_lossy().to_string());
     Ok(root)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageCandidate { path: String, instance_count: usize }
+
+fn load_storage_instances(directory: &Path) -> Vec<InstanceInfo> {
+    let Ok(entries) = fs::read_dir(directory) else { return Vec::new(); };
+    entries.flatten().filter_map(|entry| {
+        let manifest = entry.path().join("modhaven-instance.json");
+        let mut info: InstanceInfo = serde_json::from_slice(&fs::read(manifest).ok()?).ok()?;
+        info.path = entry.path().to_string_lossy().to_string();
+        if !info.java_path.is_empty() && inspect_java(Path::new(&info.java_path)).is_none_or(|(_, major)| major < required_java(&info.version)) { info.java_path.clear(); }
+        Some(info)
+    }).collect()
+}
+
+fn scan_storage_tree(path: &Path, depth: usize, visited: &mut usize, found: &mut Vec<StorageCandidate>) {
+    if depth > 5 || *visited >= 30000 { return; }
+    *visited += 1;
+    if path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("instances")) {
+        let instances = load_storage_instances(path);
+        if !instances.is_empty() {
+            found.push(StorageCandidate { path: path.parent().unwrap_or(path).to_string_lossy().to_string(), instance_count: instances.len() });
+            return;
+        }
+    }
+    let instance_dir = path.join("instances");
+    let instances = load_storage_instances(&instance_dir);
+    if !instances.is_empty() {
+        found.push(StorageCandidate { path: path.to_string_lossy().to_string(), instance_count: instances.len() });
+        return;
+    }
+    let Ok(entries) = fs::read_dir(path) else { return; };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue; };
+        if !kind.is_dir() || kind.is_symlink() { continue; }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if matches!(name.as_str(), "windows" | "program files" | "program files (x86)" | "$recycle.bin" | "system volume information" | "appdata" | "local settings" | "proc" | "sys" | "dev" | "node_modules" | ".git" | "target" | "cache" | "caches") { continue; }
+        scan_storage_tree(&entry.path(), depth + 1, visited, found);
+        if *visited >= 30000 { break; }
+    }
+}
+
+#[tauri::command]
+fn scan_storage_folders(search_path: String) -> Result<Vec<StorageCandidate>, String> {
+    let path = PathBuf::from(search_path.trim());
+    if !path.is_dir() { return Err("Bitte wähle einen vorhandenen Ordner oder ein eingehängtes Laufwerk.".into()); }
+    let mut found = Vec::new(); let mut visited = 0;
+    scan_storage_tree(&path, 0, &mut visited, &mut found);
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(found)
 }
 
 #[tauri::command]
 fn set_storage_location(app: tauri::AppHandle, location: String) -> Result<Vec<InstanceInfo>, String> {
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let setting = app_data.join("storage-root.txt");
-    let current_root = fs::read_to_string(&setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| app_data.clone());
+    let app_config = modhaven_config_dir(&app)?;
+    let setting = app_config.join("storage-root.txt");
+    let default_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let current_root = fs::read_to_string(&setting).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or(default_data);
     let target_root = PathBuf::from(location.trim());
     if location.trim().is_empty() { return Err("Bitte gib einen Zielordner an.".into()); }
     fs::create_dir_all(&target_root).map_err(|e| format!("Zielordner kann nicht angelegt werden: {e}"))?;
     let target_root = fs::canonicalize(&target_root).map_err(|e| e.to_string())?;
     let current_root = fs::canonicalize(&current_root).unwrap_or(current_root);
-    if target_root == current_root {
-        return fs::read_dir(current_root.join("instances")).map(|entries| entries.flatten().filter_map(|entry| fs::read(entry.path().join("modhaven-instance.json")).ok()).filter_map(|data| serde_json::from_slice::<InstanceInfo>(&data).ok()).collect()).map_err(|e| e.to_string());
-    }
     let source = current_root.join("instances");
     let destination = target_root.join("instances");
-    if target_root.starts_with(&source) || source.starts_with(&destination) {
+    if target_root != current_root && (target_root.starts_with(&source) || source.starts_with(&destination)) {
         return Err("Der neue Speicherort darf nicht innerhalb des bisherigen Instanzordners liegen.".into());
     }
-    if destination.exists() && fs::read_dir(&destination).map_err(|e| e.to_string())?.next().is_some() {
-        return Err("Im Zielordner gibt es bereits einen Modhaven-Instanzordner mit Daten. Bitte wähle einen anderen Ordner.".into());
+    let existing = load_storage_instances(&destination);
+    let source_has_instances = !load_storage_instances(&source).is_empty();
+    let adopting_existing = target_root != current_root && !existing.is_empty();
+    if adopting_existing && source_has_instances {
+        return Err("Der aktuelle und der ausgewählte Speicherort enthalten beide Instanzen. Wähle erst einen leeren Speicherort oder sichere die Daten, damit nichts überschrieben wird.".into());
     }
-    if source.exists() {
+    if target_root != current_root && destination.exists() && fs::read_dir(&destination).map_err(|e| e.to_string())?.next().is_some() && !adopting_existing {
+        return Err("Im Zielordner liegen Dateien, aber keine gültigen Modhaven-Instanzen. Bitte wähle einen anderen Ordner.".into());
+    }
+    if target_root != current_root && !adopting_existing && source.exists() {
         fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
         copy_folder_contents(&source, &destination).map_err(|e| format!("Daten konnten nicht vollständig kopiert werden: {e}"))?;
     }
-    let mut instances = Vec::new();
-    if destination.exists() {
-        for entry in fs::read_dir(&destination).map_err(|e| e.to_string())?.flatten() {
-            let metadata = entry.path().join("modhaven-instance.json");
-            if let Ok(data) = fs::read(&metadata) {
-                if let Ok(mut info) = serde_json::from_slice::<InstanceInfo>(&data) {
-                    info.path = entry.path().to_string_lossy().to_string();
-                    fs::write(metadata, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-                    instances.push(info);
-                }
-            }
-        }
+    let instances = load_storage_instances(&destination);
+    for info in &instances {
+        let metadata = PathBuf::from(&info.path).join("modhaven-instance.json");
+        fs::write(metadata, serde_json::to_vec_pretty(info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
-    fs::write(&setting, target_root.to_string_lossy().as_bytes()).map_err(|e| format!("Speicherort konnte nicht gespeichert werden: {e}"))?;
-    if source.exists() { let _ = fs::remove_dir_all(&source); }
+    if target_root != current_root {
+        let marker = serde_json::json!({"format":"modhaven-storage","version":1});
+        fs::write(target_root.join("modhaven-storage.json"), serde_json::to_vec_pretty(&marker).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        fs::write(&setting, target_root.to_string_lossy().as_bytes()).map_err(|e| format!("Speicherort konnte nicht gespeichert werden: {e}"))?;
+        if !adopting_existing && source.exists() { let _ = fs::remove_dir_all(&source); }
+    } else {
+        fs::write(&setting, target_root.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+        fs::write(target_root.join("modhaven-storage.json"), b"{\"format\":\"modhaven-storage\",\"version\":1}").map_err(|e| e.to_string())?;
+    }
     Ok(instances)
 }
 
@@ -495,7 +734,7 @@ fn create_instance(app: tauri::AppHandle, name: String, version: String, loader:
     if path.exists(){return Err("Es gibt bereits einen Instanzordner mit diesem Namen.".into());}
     let mods_path = path.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_path).map_err(|e| format!("Instanzordner konnte nicht erstellt werden: {e}"))?;
-    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new() };
+    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new() };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(path.join("modhaven-instance.json"), json).map_err(|e| e.to_string())?;
     fs::write(path.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\n", info.version, info.loader)).map_err(|e| e.to_string())?;
@@ -524,6 +763,28 @@ fn rename_instance(app: tauri::AppHandle, instance_id: String, name: String, ren
     }
     fs::write(base.join("modhaven-instance.json"),serde_json::to_vec_pretty(&info).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     fs::write(base.join("pack-info.txt"),format!("Name: {}\nMinecraft: {}\nLoader: {} {}\n",info.name,info.version,info.loader,info.loader_version)).map_err(|e|e.to_string())?;
+    Ok(info)
+}
+
+#[tauri::command]
+fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool) -> Result<InstanceInfo, String> {
+    if !(512..=32768).contains(&min_memory_mb) || !(1024..=65536).contains(&max_memory_mb) || min_memory_mb > max_memory_mb {
+        return Err("Der Arbeitsspeicher muss zwischen 512 MB und 32 GB (Minimum) sowie 1 und 64 GB (Maximum) liegen; das Minimum darf nicht größer als das Maximum sein.".into());
+    }
+    let base = instance_path(&app, &instance_id)?;
+    let manifest = base.join("modhaven-instance.json");
+    let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let java_path = java_path.trim();
+    if !java_path.is_empty() {
+        let (_, major) = inspect_java(Path::new(java_path)).ok_or_else(|| "Die ausgewählte Datei ist keine startbare Java-Installation.".to_string())?;
+        let required = required_java(&info.version);
+        if major < required { return Err(format!("Diese Instanz benötigt Java {required} oder neuer. Die ausgewählte Installation ist Java {major}.")); }
+    }
+    info.java_path = java_path.to_string();
+    info.min_memory_mb = min_memory_mb;
+    info.max_memory_mb = max_memory_mb;
+    info.auto_memory = auto_memory;
+    fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(info)
 }
 
@@ -598,21 +859,41 @@ async fn get_pack_versions(pack: Pack, curseforge_key: String) -> Result<Vec<Pac
     let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
     if pack.source == "Modrinth" {
         let data: Value = client.get(format!("https://api.modrinth.com/v2/project/{}/version", pack.id)).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-        return Ok(data.as_array().into_iter().flatten().filter(|v| v.get("files").and_then(Value::as_array).map(|fs| fs.iter().any(|f| text(f,"filename").to_lowercase().ends_with(".mrpack"))).unwrap_or(false)).map(|v| {
+        let mut releases=data.as_array().into_iter().flatten().filter(|v| v.get("files").and_then(Value::as_array).map(|fs| fs.iter().any(|f| text(f,"filename").to_lowercase().ends_with(".mrpack"))).unwrap_or(false)).map(|v| {
             let deps=v.get("dependencies").unwrap_or(&Value::Null);
             let loader=["fabric-loader","forge","neoforge","quilt-loader"].iter().find_map(|k| { let x=text(deps,k); (!x.is_empty()).then_some(format!("{k} {x}")) }).unwrap_or_default();
             PackRelease { id:text(v,"id"), label:if text(v,"name").is_empty(){text(v,"version_number")}else{text(v,"name")}, game_version:v.get("game_versions").and_then(Value::as_array).and_then(|a|a.first()).and_then(Value::as_str).unwrap_or_default().into(), loader, loader_version:String::new(), released_at:text(v,"date_published") }
-        }).collect());
+        }).collect::<Vec<_>>();
+        releases.sort_by(|a,b| b.released_at.cmp(&a.released_at));
+        return Ok(releases);
     }
     if curseforge_key.trim().is_empty() { return Err("Verbinde CurseForge, um Pack-Versionen zu laden.".into()); }
     let data: Value = client.get(format!("https://api.curseforge.com/v1/mods/{}/files?pageSize=50",pack.id)).header("x-api-key",curseforge_key).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?.json().await.map_err(|e|e.to_string())?;
-    Ok(data.get("data").and_then(Value::as_array).into_iter().flatten().filter(|f|text(f,"fileName").to_lowercase().ends_with(".zip")).map(|f| {
+    let mut releases=data.get("data").and_then(Value::as_array).into_iter().flatten().filter(|f|text(f,"fileName").to_lowercase().ends_with(".zip")).map(|f| {
         let id=f.get("id").map(Value::to_string).unwrap_or_default();
         let idx=f.get("sortableGameVersion").and_then(Value::as_array).and_then(|a|a.first()).unwrap_or(&Value::Null);
         let game=f.get("gameVersions").and_then(Value::as_array).and_then(|a|a.iter().find_map(Value::as_str).map(str::to_string)).unwrap_or_default();
         let loader=idx.get("gameVersion").and_then(Value::as_str).unwrap_or("").to_string();
         PackRelease { id, label:if text(f,"displayName").is_empty(){text(f,"fileName")}else{text(f,"displayName")}, game_version:game, loader, loader_version:String::new(), released_at:text(f,"fileDate") }
-    }).collect())
+    }).collect::<Vec<_>>();
+    releases.sort_by(|a,b| b.released_at.cmp(&a.released_at));
+    Ok(releases)
+}
+
+#[tauri::command]
+async fn check_pack_update(app: tauri::AppHandle, instance_id: String, curseforge_key: String) -> Result<Option<PackUpdate>, String> {
+    let base = instance_path(&app, &instance_id)?;
+    let data = fs::read(base.join("modhaven-instance.json")).map_err(|e| e.to_string())?;
+    let info: InstanceInfo = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+    if !["Modrinth", "CurseForge"].contains(&info.source.as_str()) || info.project_id.is_empty() {
+        return Err("Für diese Instanz sind keine Modpack-Projektdaten gespeichert. Sie muss neu installiert werden, damit Modhaven Updates zuordnen kann.".into());
+    }
+    if info.pack_version_id.is_empty() { return Err("Die installierte Pack-Version ist nicht gespeichert. Modhaven kann Updates für diese Instanz nicht zuordnen.".into()); }
+    let pack = Pack { source:info.source.clone(), id:info.project_id.clone(), slug:String::new(), title:info.name.clone(), description:String::new(), icon:String::new(), url:String::new(), downloads:0, version:info.version.clone(), loader:info.loader.clone(), score:0 };
+    let releases = get_pack_versions(pack, curseforge_key).await?;
+    let Some(latest) = releases.first() else { return Ok(None); };
+    if latest.id == info.pack_version_id { return Ok(None); }
+    Ok(Some(PackUpdate { instance_id, current_label:if info.pack_version_label.is_empty(){info.pack_version_id}else{info.pack_version_label}, latest_label:latest.label.clone(), game_version:latest.game_version.clone(), loader:latest.loader.clone() }))
 }
 
 async fn pack_archive_url(client: &reqwest::Client, pack: &Pack, key: &str, selected_id: &str) -> Result<String, String> {
@@ -649,8 +930,11 @@ async fn pack_archive_url(client: &reqwest::Client, pack: &Pack, key: &str, sele
 fn extract_zip(bytes: &[u8], destination: &Path) -> Result<(), String> {
     fs::create_dir_all(destination).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Pack-Archiv ist ungültig: {e}"))?;
+    let mut total_size = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        total_size = total_size.saturating_add(entry.size());
+        if total_size > 32 * 1024 * 1024 * 1024 { return Err("Das Archiv ist zu groß; maximal 32 GB entpackte Daten sind erlaubt.".into()); }
         let relative = entry.enclosed_name().ok_or("Das Pack-Archiv enthält einen unsicheren Dateipfad.")?.to_path_buf();
         let target = destination.join(relative);
         if entry.is_dir() { fs::create_dir_all(&target).map_err(|e| e.to_string())?; continue; }
@@ -673,6 +957,121 @@ fn copy_folder_contents(source: &Path, destination: &Path) -> Result<(), String>
     Ok(())
 }
 
+fn export_instance_tree(root: &Path, current: &Path, archive: &mut zip::ZipWriter<fs::File>, options: zip::write::SimpleFileOptions, prefix: &str) -> Result<(), String> {
+    for entry in fs::read_dir(current).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_symlink() { continue; }
+        let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+        if relative.components().next().and_then(|c| c.as_os_str().to_str()).map(|name| matches!(name.to_ascii_lowercase().as_str(), "assets" | "libraries" | "versions" | "logs" | "crash-reports" | "natives" | "webcache" | "runtime" | "cache")) == Some(true) { continue; }
+        if file_type.is_dir() { export_instance_tree(root, &path, archive, options, prefix)?; }
+        else if file_type.is_file() {
+            let name = format!("{prefix}{}", relative.to_string_lossy().replace('\\', "/"));
+            archive.start_file(name, options).map_err(|e| e.to_string())?;
+            let mut input = fs::File::open(path).map_err(|e| e.to_string())?;
+            std::io::copy(&mut input, archive).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn export_instance_archive(app: tauri::AppHandle, instance_id: String, destination: String) -> Result<(), String> {
+    let base = instance_path(&app, &instance_id)?;
+    let manifest = fs::read(base.join("modhaven-instance.json")).map_err(|e| e.to_string())?;
+    let minecraft = base.join(".minecraft");
+    let file = fs::File::create(&destination).map_err(|e| format!("Exportdatei konnte nicht erstellt werden: {e}"))?;
+    let mut archive = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    archive.add_directory(".minecraft/", options).map_err(|e| e.to_string())?;
+    archive.start_file("modhaven-instance.json", options).map_err(|e| e.to_string())?;
+    archive.write_all(&manifest).map_err(|e| e.to_string())?;
+    if minecraft.exists() { export_instance_tree(&minecraft, &minecraft, &mut archive, options, ".minecraft/")?; }
+    archive.finish().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn export_instance_pack(app: tauri::AppHandle, instance_id: String, destination: String, format: String) -> Result<(), String> {
+    let base = instance_path(&app, &instance_id)?;
+    let info: InstanceInfo = serde_json::from_slice(&fs::read(base.join("modhaven-instance.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let minecraft = base.join(".minecraft");
+    let file = fs::File::create(&destination).map_err(|e| format!("Exportdatei konnte nicht erstellt werden: {e}"))?;
+    let mut archive = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    match format.as_str() {
+        "modrinth" => {
+            let mut dependencies = serde_json::Map::new();
+            dependencies.insert("minecraft".into(), Value::String(info.version.clone()));
+            let loader_key = match info.loader.to_lowercase().as_str() { "forge" => "forge", "neoforge" => "neoforge", "fabric" => "fabric-loader", "quilt" => "quilt-loader", _ => "" };
+            if !loader_key.is_empty() && !info.loader_version.is_empty() { dependencies.insert(loader_key.into(), Value::String(info.loader_version.clone())); }
+            let summary = info.author_memory_mb.map(|mb| format!("Modhaven export · Author recommended memory: {mb} MB")).unwrap_or_else(|| "Exported with Modhaven".into());
+            let index = serde_json::json!({"formatVersion":1,"game":"minecraft","versionId":format!("{}-{}",safe_component(&info.name),safe_component(&info.version)),"name":info.name,"summary":summary,"files":[],"dependencies":dependencies});
+            archive.start_file("modrinth.index.json", options).map_err(|e| e.to_string())?;
+            archive.write_all(&serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            if minecraft.exists() { export_instance_tree(&minecraft, &minecraft, &mut archive, options, "overrides/")?; }
+        }
+        "curseforge" => {
+            let mut mod_loaders = Vec::new();
+            let loader = match info.loader.to_lowercase().as_str() { "forge" => "forge", "neoforge" => "neoforge", "fabric" => "fabric", "quilt" => "quilt", _ => "" };
+            if !loader.is_empty() && !info.loader_version.is_empty() { mod_loaders.push(serde_json::json!({"id":format!("{loader}-{}",info.loader_version),"primary":true})); }
+            let mut minecraft_manifest = serde_json::json!({"version":info.version,"modLoaders":mod_loaders});
+            if let Some(recommended) = info.author_memory_mb { minecraft_manifest["recommendedRam"] = serde_json::json!(recommended); }
+            let manifest = serde_json::json!({"minecraft":minecraft_manifest,"manifestType":"minecraftModpack","manifestVersion":1,"name":info.name,"version":"1.0.0","author":"Modhaven user","files":[],"overrides":"overrides"});
+            archive.start_file("manifest.json", options).map_err(|e| e.to_string())?;
+            archive.write_all(&serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            if minecraft.exists() { export_instance_tree(&minecraft, &minecraft, &mut archive, options, "overrides/")?; }
+        }
+        _ => return Err("Unbekanntes Exportformat.".into()),
+    }
+    archive.finish().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn import_modhaven_instance_archive(app: tauri::AppHandle, archive_path: String) -> Result<InstanceInfo, String> {
+    let archive_file = fs::File::open(&archive_path).map_err(|e| format!("Datei konnte nicht geöffnet werden: {e}"))?;
+    let mut archive = zip::ZipArchive::new(archive_file).map_err(|e| format!("Die Datei ist kein gültiges Modhaven-Archiv: {e}"))?;
+    let root = instances_root(&app)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
+    let stage = root.join(format!(".import-{stamp}"));
+    fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<InstanceInfo, String> {
+        let mut total_size = 0u64;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+            total_size = total_size.saturating_add(entry.size());
+            if total_size > 32 * 1024 * 1024 * 1024 { return Err("Das Archiv ist zu groß; maximal 32 GB entpackte Instanzdaten sind erlaubt.".into()); }
+            let relative = entry.enclosed_name().ok_or("Das Archiv enthält einen unsicheren Dateipfad.")?.to_path_buf();
+            let target = stage.join(relative);
+            if entry.is_dir() { fs::create_dir_all(&target).map_err(|e| e.to_string())?; continue; }
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let mut output = fs::File::create(&target).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
+        }
+        if !stage.join(".minecraft").is_dir() { return Err("Das Archiv enthält keine Modhaven-Instanzdaten.".into()); }
+        let manifest = stage.join("modhaven-instance.json");
+        let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|_| "Im Archiv fehlt die Modhaven-Instanzbeschreibung.")?).map_err(|e| format!("Die Instanzbeschreibung ist ungültig: {e}"))?;
+        let original_name = if info.name.trim().is_empty() { "Importierte Instanz".to_string() } else { info.name.trim().to_string() };
+        validate_folder_name(&original_name)?;
+        let mut name = original_name.clone();
+        let mut suffix = 2;
+        while root.join(&name).exists() { name = format!("{original_name} ({suffix})"); suffix += 1; }
+        validate_folder_name(&name)?;
+        let id = format!("{}-{stamp}", safe_component(&name));
+        let destination = root.join(&name);
+        info.id = id;
+        info.name = name;
+        info.path = destination.to_string_lossy().to_string();
+        info.java_path.clear();
+        fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        fs::rename(&stage, &destination).map_err(|e| format!("Importierte Instanz konnte nicht abgelegt werden: {e}"))?;
+        Ok(info)
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&stage); }
+    result
+}
+
 async fn import_modrinth_pack(client: &reqwest::Client, stage: &Path, instance_path: &Path) -> Result<(String, String), String> {
     let index_path = stage.join("modrinth.index.json");
     let index: Value = serde_json::from_slice(&fs::read(&index_path).map_err(|_| "Das Modrinth-Archiv enthält keine Indexdatei.")?).map_err(|e| e.to_string())?;
@@ -690,6 +1089,11 @@ async fn import_modrinth_pack(client: &reqwest::Client, stage: &Path, instance_p
             return Err("Das Modrinth-Archiv enthält einen unsicheren Dateipfad.".into());
         }
         let Some(url) = file.get("downloads").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str) else { continue; };
+        let parsed_url = reqwest::Url::parse(url).map_err(|_| "Das Modrinth-Archiv enthält eine ungültige Download-Adresse.")?;
+        let host = parsed_url.host_str().unwrap_or_default();
+        if parsed_url.scheme() != "https" || !(host == "cdn.modrinth.com" || host == "github.com" || host.ends_with(".github.com") || host == "raw.githubusercontent.com" || host == "gitlab.com" || host.ends_with(".gitlab.com")) {
+            return Err(format!("Der Download-Host {host} ist in einem Modrinth-Archiv nicht zugelassen."));
+        }
         let target = minecraft_dir.join(relative_path);
         if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
         let response = client.get(url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
@@ -697,20 +1101,21 @@ async fn import_modrinth_pack(client: &reqwest::Client, stage: &Path, instance_p
         fs::write(target, bytes).map_err(|e| e.to_string())?;
     }
     copy_folder_contents(&stage.join("overrides"), &minecraft_dir)?;
+    copy_folder_contents(&stage.join("client-overrides"), &minecraft_dir)?;
     Ok((minecraft, loader))
 }
 
 async fn import_curseforge_pack(client: &reqwest::Client, stage: &Path, instance_path: &Path, key: &str) -> Result<(String, String), String> {
-    if key.trim().is_empty() { return Err("Zum Installieren von CurseForge-Packs zuerst einen API-Key verbinden.".into()); }
     let manifest: Value = serde_json::from_slice(&fs::read(stage.join("manifest.json")).map_err(|_| "Das CurseForge-Archiv enthält keine manifest.json.")?).map_err(|e| e.to_string())?;
     let minecraft_dir = instance_path.join(".minecraft"); fs::create_dir_all(&minecraft_dir).map_err(|e| e.to_string())?;
-    let overrides = text(&manifest, "overrides"); if !overrides.is_empty() { copy_folder_contents(&stage.join(overrides), &minecraft_dir)?; }
+    let overrides = text(&manifest, "overrides"); if !overrides.is_empty() { copy_folder_contents(&stage.join(safe_archive_subpath(&overrides)?), &minecraft_dir)?; }
     let mods_dir = minecraft_dir.join("mods"); fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
     for file in manifest.get("files").and_then(Value::as_array).into_iter().flatten() {
         if file.get("required").and_then(Value::as_bool) == Some(false) { continue; }
-        let project_id = file.get("projectID").map(Value::to_string).unwrap_or_default();
-        let file_id = file.get("fileID").map(Value::to_string).unwrap_or_default();
+        let project_id = file.get("projectID").and_then(Value::as_u64).map(|id| id.to_string()).unwrap_or_default();
+        let file_id = file.get("fileID").and_then(Value::as_u64).map(|id| id.to_string()).unwrap_or_default();
         if project_id.is_empty() || file_id.is_empty() { continue; }
+        if key.trim().is_empty() { return Err("Dieses CurseForge-Archiv verweist auf Downloads. Verbinde zuerst deinen CurseForge-API-Key; Dateien im Ordner overrides funktionieren auch ohne Key.".into()); }
         let result: Value = client.get(format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url")).header("x-api-key", key).send().await
             .map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
         let Some(url) = result.get("data").and_then(Value::as_str) else { continue; };
@@ -723,8 +1128,83 @@ async fn import_curseforge_pack(client: &reqwest::Client, stage: &Path, instance
     Ok((minecraft, loader))
 }
 
+fn safe_archive_subpath(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    if value.is_empty() || path.is_absolute() || path.components().any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir)) {
+        return Err("Das Archiv enthält einen unsicheren Ordnerpfad.".into());
+    }
+    Ok(path.to_path_buf())
+}
+
+fn parse_imported_loader(raw: &str) -> (String, String) {
+    let value = raw.trim();
+    let lower = value.to_lowercase();
+    let (name, prefix) = if lower.starts_with("neoforge") { ("NeoForge", "neoforge") }
+        else if lower.starts_with("fabric") { ("Fabric", "fabric") }
+        else if lower.starts_with("quilt") { ("Quilt", "quilt") }
+        else if lower.starts_with("forge") { ("Forge", "forge") }
+        else { ("Vanilla", "") };
+    let version = value.split_whitespace().last().unwrap_or(value).trim_start_matches(&format!("{prefix}-")).trim_start_matches(&format!("{prefix}_" )).to_string();
+    (name.into(), if prefix.is_empty() { String::new() } else { version })
+}
+
 #[tauri::command]
-async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, curseforge_key: String, pack_version_id: String) -> Result<InstanceInfo, String> {
+async fn import_instance_archive(app: tauri::AppHandle, archive_path: String, curseforge_key: String) -> Result<InstanceInfo, String> {
+    let bytes = fs::read(&archive_path).map_err(|e| format!("Datei konnte nicht geöffnet werden: {e}"))?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(&bytes)).map_err(|e| format!("Die Datei ist kein gültiges Modpack-Archiv: {e}"))?;
+    let has_modhaven_manifest = (0..archive.len()).any(|i| archive.by_index(i).ok().is_some_and(|entry| entry.name() == "modhaven-instance.json"));
+    drop(archive);
+    if has_modhaven_manifest { return import_modhaven_instance_archive(app, archive_path); }
+
+    let root = instances_root(&app)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
+    let stage = root.join(format!(".import-pack-{stamp}"));
+    fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let imported = async {
+        extract_zip(&bytes, &stage)?;
+        let is_modrinth = stage.join("modrinth.index.json").is_file();
+        let is_curseforge = stage.join("manifest.json").is_file();
+        if !is_modrinth && !is_curseforge { return Err("Das Archiv enthält weder modrinth.index.json noch manifest.json.".to_string()); }
+        let (source_name, requested_name, requested_version, author_memory_mb) = if is_modrinth {
+            let index: Value = serde_json::from_slice(&fs::read(stage.join("modrinth.index.json")).map_err(|e| e.to_string())?).map_err(|e| format!("Modrinth-Index ist ungültig: {e}"))?;
+            let memory = index.get("modhaven").and_then(|v| v.get("recommendedMemoryMb")).and_then(Value::as_u64).map(|v| v as u32).or_else(|| parse_author_memory_mb(&text(&index, "summary")));
+            ("Modrinth", text(&index, "name"), text(index.get("dependencies").unwrap_or(&Value::Null), "minecraft"), memory)
+        } else {
+            let manifest: Value = serde_json::from_slice(&fs::read(stage.join("manifest.json")).map_err(|e| e.to_string())?).map_err(|e| format!("CurseForge-Manifest ist ungültig: {e}"))?;
+            if text(&manifest, "manifestType") != "minecraftModpack" { return Err("Die manifest.json gehört nicht zu einem Minecraft-Modpack.".into()); }
+            ("CurseForge", text(&manifest, "name"), text(manifest.get("minecraft").unwrap_or(&Value::Null), "version"), curseforge_manifest_memory_mb(&manifest))
+        };
+        if requested_version.is_empty() { return Err("Im Modpack fehlt die Minecraft-Version.".into()); }
+        let path_stem = Path::new(&archive_path).file_stem().and_then(|s| s.to_str()).unwrap_or("Importiertes Modpack");
+        let original_name = if requested_name.trim().is_empty() { path_stem } else { requested_name.trim() };
+        validate_folder_name(original_name)?;
+        let mut name = original_name.to_string(); let mut suffix = 2;
+        while root.join(&name).exists() { name = format!("{original_name} ({suffix})"); suffix += 1; }
+        validate_folder_name(&name)?;
+        let mut instance = create_instance(app.clone(), name, requested_version, "Vanilla".into(), String::new())?;
+        instance.author_memory_mb = author_memory_mb;
+        let base = PathBuf::from(&instance.path);
+        let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (modpack import)").build().map_err(|e| e.to_string())?;
+        let result = if is_modrinth { import_modrinth_pack(&client, &stage, &base).await }
+            else { import_curseforge_pack(&client, &stage, &base, &curseforge_key).await };
+        match result {
+            Ok((version, raw_loader)) => {
+                if !version.is_empty() { instance.version = version; }
+                let (loader, loader_version) = parse_imported_loader(&raw_loader);
+                instance.loader = loader; instance.loader_version = loader_version; instance.source = format!("Importiert ({source_name})");
+                fs::write(base.join("modhaven-instance.json"), serde_json::to_vec_pretty(&instance).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                fs::write(base.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {} {}\nQuelle: Importiert ({})\n", instance.version, instance.loader, instance.loader_version, source_name)).map_err(|e| e.to_string())?;
+                Ok(instance)
+            }
+            Err(error) => { let _ = fs::remove_dir_all(&base); Err(error) }
+        }
+    }.await;
+    let _ = fs::remove_dir_all(&stage);
+    imported
+}
+
+#[tauri::command]
+async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, curseforge_key: String, pack_version_id: String, pack_version_label: String) -> Result<InstanceInfo, String> {
     let client = reqwest::Client::builder().user_agent("Modhaven/0.2 (modpack launcher)").build().map_err(|e| e.to_string())?;
     let url = pack_archive_url(&client, &pack, &curseforge_key, &pack_version_id).await?;
     let response = client.get(url).send().await.map_err(|e| format!("Pack-Download: {e}"))?.error_for_status().map_err(|e| e.to_string())?;
@@ -734,6 +1214,12 @@ async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, 
     let stage = base.join(".modhaven-import");
     let result = async {
         extract_zip(&archive, &stage)?;
+        let manifest_memory = if stage.join("manifest.json").is_file() {
+            serde_json::from_slice::<Value>(&fs::read(stage.join("manifest.json")).map_err(|e| e.to_string())?).ok().and_then(|manifest| curseforge_manifest_memory_mb(&manifest))
+        } else if stage.join("modrinth.index.json").is_file() {
+            serde_json::from_slice::<Value>(&fs::read(stage.join("modrinth.index.json")).map_err(|e| e.to_string())?).ok().and_then(|index| index.get("modhaven").and_then(|v| v.get("recommendedMemoryMb")).and_then(Value::as_u64).map(|v| v as u32).or_else(|| parse_author_memory_mb(&text(&index, "summary"))))
+        } else { None };
+        instance.author_memory_mb = manifest_memory.or(get_author_memory_recommendation(&client, &pack, &curseforge_key).await);
         let (version, loader) = if stage.join("modrinth.index.json").exists() {
             import_modrinth_pack(&client, &stage, &base).await?
         } else {
@@ -747,6 +1233,9 @@ async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, 
             instance.loader = name.into();
         }
         instance.source = pack.source.clone();
+        instance.project_id = pack.id.clone();
+        instance.pack_version_id = pack_version_id.clone();
+        instance.pack_version_label = pack_version_label.clone();
         let metadata = serde_json::to_vec_pretty(&instance).map_err(|e| e.to_string())?;
         fs::write(base.join("modhaven-instance.json"), metadata).map_err(|e| e.to_string())?;
         fs::write(base.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\nQuelle: {}\n", instance.version, instance.loader, instance.source)).map_err(|e| e.to_string())?;
@@ -877,7 +1366,7 @@ async fn install_mod(app: tauri::AppHandle, instance_id: String, mod_project: Pa
     fs::write(&temp,bytes).map_err(|e|format!("Datei konnte nicht gespeichert werden: {e}"))?;
     if let Some(old)=&old_path { if let Err(e)=fs::rename(old,&backup){let _=fs::remove_file(&temp);return Err(e.to_string());} }
     if let Err(e)=fs::rename(&temp,&path){if old_path.is_some(){let _=fs::rename(&backup,old_path.as_ref().unwrap());}let _=fs::remove_file(&temp);return Err(e.to_string());}
-    let installed = InstalledMod { kind:kind.clone(), source: mod_project.source, id: mod_project.id, title: mod_project.title, file_name:file_name.clone(), url: mod_project.url, version_id:resolved_version_id, version_label:if version_label.trim().is_empty(){"Aktuelle Version".into()}else{version_label}, icon:mod_project.icon };
+    let installed = InstalledMod { kind:kind.clone(), source: mod_project.source, id: mod_project.id, title: mod_project.title, file_name:file_name.clone(), url: mod_project.url, version_id:resolved_version_id, version_label:if version_label.trim().is_empty(){"Aktuelle Version".into()}else{version_label}, icon:mod_project.icon, enabled:true };
     {
         let manifest_path = base.join("modhaven-instance.json");
         if manifest_path.exists() {
@@ -896,13 +1385,71 @@ async fn install_mod(app: tauri::AppHandle, instance_id: String, mod_project: Pa
 }
 
 #[tauri::command]
+fn list_instance_mods(app: tauri::AppHandle, instance_id: String) -> Result<Vec<InstalledMod>, String> {
+    let base = instance_path(&app, &instance_id)?;
+    let root = base.join(".minecraft").join("mods");
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let manifest = base.join("modhaven-instance.json");
+    let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let mut items = Vec::new();
+    for entry in fs::read_dir(&root).map_err(|e| e.to_string())?.flatten() {
+        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) { continue; }
+        let disk_name = entry.file_name().to_string_lossy().to_string();
+        let enabled = !disk_name.to_ascii_lowercase().ends_with(".jar.disabled");
+        let canonical_name = if enabled { disk_name.clone() } else { disk_name[..disk_name.len()-9].to_string() };
+        if !canonical_name.to_ascii_lowercase().ends_with(".jar") { continue; }
+        if let Some(mut item) = info.mods.iter().find(|m| m.kind == "mod" && m.file_name == canonical_name).cloned() {
+            item.enabled = enabled;
+            items.push(item);
+        } else {
+            let title = canonical_name.trim_end_matches(".jar").to_string();
+            items.push(InstalledMod { kind:"mod".into(), source:"Lokale Datei".into(), id:String::new(), title, file_name:canonical_name, url:String::new(), version_id:String::new(), version_label:"Lokale Mod".into(), icon:String::new(), enabled });
+        }
+    }
+    info.mods.retain(|m| m.kind != "mod" || items.iter().any(|entry| entry.file_name == m.file_name));
+    for item in &items {
+        if let Some(existing) = info.mods.iter_mut().find(|m| m.kind == "mod" && m.file_name == item.file_name) { existing.enabled = item.enabled; }
+        else { info.mods.push(item.clone()); }
+    }
+    fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(items)
+}
+
+#[tauri::command]
+fn set_mod_enabled(app: tauri::AppHandle, instance_id: String, file_name: String, enabled: bool) -> Result<(), String> {
+    let base = instance_path(&app, &instance_id)?;
+    let root = base.join(".minecraft").join("mods");
+    let safe_name = file_name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '(' | ')') { c } else { '_' }).collect::<String>();
+    if !safe_name.to_ascii_lowercase().ends_with(".jar") { return Err("Nur JAR-Mods können ein- oder ausgeschaltet werden.".into()); }
+    let active = root.join(&safe_name);
+    let disabled = root.join(format!("{safe_name}.disabled"));
+    if enabled {
+        if !active.exists() && disabled.exists() { fs::rename(&disabled, &active).map_err(|e| format!("Mod konnte nicht aktiviert werden: {e}"))?; }
+        else if !active.exists() { return Err("Die Mod-Datei wurde nicht gefunden.".into()); }
+    } else {
+        if active.exists() && !disabled.exists() { fs::rename(&active, &disabled).map_err(|e| format!("Mod konnte nicht deaktiviert werden: {e}"))?; }
+        else if !disabled.exists() { return Err("Die Mod-Datei wurde nicht gefunden.".into()); }
+    }
+    let manifest = base.join("modhaven-instance.json");
+    let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if let Some(item) = info.mods.iter_mut().find(|m| m.kind == "mod" && m.file_name == safe_name) { item.enabled = enabled; }
+    else {
+        info.mods.push(InstalledMod { kind:"mod".into(), source:"Lokale Datei".into(), id:String::new(), title:safe_name.trim_end_matches(".jar").to_string(), file_name:safe_name, url:String::new(), version_id:String::new(), version_label:"Lokale Mod".into(), icon:String::new(), enabled });
+    }
+    fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn remove_mod(app: tauri::AppHandle, instance_id: String, file_name: String, kind: String) -> Result<(), String> {
     let folder = match kind.as_str() { "mod" => "mods", "resourcepack" => "resourcepacks", "shader" => "shaderpacks", _ => return Err("Unbekannter Inhaltstyp.".into()) };
     let base=instance_path(&app,&instance_id)?;
     let root = base.join(".minecraft").join(folder);
     let safe_name = file_name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '(' | ')') { c } else { '_' }).collect::<String>();
-    let path = root.join(safe_name);
+    let path = root.join(&safe_name);
+    let disabled_path = root.join(format!("{safe_name}.disabled"));
     if path.exists() { fs::remove_file(path).map_err(|e| e.to_string())?; }
+    if disabled_path.exists() { fs::remove_file(disabled_path).map_err(|e| e.to_string())?; }
     {
         let manifest_path = base.join("modhaven-instance.json");
         if manifest_path.exists() {
@@ -944,7 +1491,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, get_storage_location, set_storage_location, create_instance, rename_instance, set_instance_icon, install_pack, install_mod, remove_mod, get_auth_status, save_microsoft_client_id, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
+        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, save_microsoft_client_id, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
