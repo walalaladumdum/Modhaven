@@ -1,8 +1,8 @@
 use futures_util::{join, stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
-use tauri::Manager;
+use std::{collections::BTreeMap, fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::{Command, ExitStatus}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use tauri::{Emitter, Manager};
 use mc_launcher_core::{account::Account, auth::microsoft_account as msa, launcher::Launcher, install::InstallRequest, loader::{common::{LoaderSpec, LoaderVersion}}, command::builder::LaunchOptions};
 
 const MICROSOFT_CLIENT_ID: &str = "aaa548d4-2e15-4914-bbd8-1a2afa11f10c";
@@ -10,6 +10,28 @@ const MICROSOFT_CLIENT_ID: &str = "aaa548d4-2e15-4914-bbd8-1a2afa11f10c";
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthProfile { id: String, name: String }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MinecraftSkin { id: String, state: String, url: String, variant: String }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MinecraftCape { id: String, state: String, url: String, alias: String }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MinecraftCosmetics { skins: Vec<MinecraftSkin>, capes: Vec<MinecraftCape> }
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct LaunchSettings {
+    pre_command: String,
+    post_command: String,
+    wrapper_command: String,
+    environment_variables: BTreeMap<String, String>,
+    hide_window_when_game_runs: bool,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,12 +114,31 @@ struct InstanceInfo {
     mods: Vec<InstalledMod>,
     #[serde(default)]
     icon: String,
+    #[serde(default)]
+    pre_command: String,
+    #[serde(default)]
+    post_command: String,
+    #[serde(default)]
+    wrapper_command: String,
+    #[serde(default)]
+    environment_variables: BTreeMap<String, String>,
+    #[serde(default = "default_display_mode")]
+    display_mode: String,
+    #[serde(default = "default_window_width")]
+    window_width: u32,
+    #[serde(default = "default_window_height")]
+    window_height: u32,
+    #[serde(default)]
+    play_time_seconds: u64,
 }
 
 fn default_enabled() -> bool { true }
 fn default_min_memory() -> u32 { 1024 }
 fn default_max_memory() -> u32 { 4096 }
 fn default_auto_memory() -> bool { false }
+fn default_display_mode() -> String { "default".into() }
+fn default_window_width() -> u32 { 1280 }
+fn default_window_height() -> u32 { 720 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -196,6 +237,40 @@ fn modhaven_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 fn auth_profile_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(modhaven_config_dir(app)?.join("microsoft-profile.json")) }
 
+fn global_launch_settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(modhaven_config_dir(app)?.join("launch-settings.json")) }
+
+fn read_global_launch_settings(app: &tauri::AppHandle) -> Result<LaunchSettings, String> {
+    let path = global_launch_settings_path(app)?;
+    if !path.is_file() { return Ok(LaunchSettings::default()); }
+    serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| format!("Globale Startoptionen sind ungültig: {e}"))
+}
+
+fn validate_launch_settings(settings: &LaunchSettings) -> Result<(), String> {
+    for (name, value) in [("Vor-Befehl", &settings.pre_command), ("Nach-Befehl", &settings.post_command), ("Wrapper", &settings.wrapper_command)] {
+        if value.len() > 16_384 { return Err(format!("{name} ist zu lang (maximal 16 KB).")); }
+    }
+    if settings.environment_variables.len() > 128 { return Err("Es sind höchstens 128 Umgebungsvariablen erlaubt.".into()); }
+    for (name, value) in &settings.environment_variables {
+        let mut chars = name.chars();
+        let valid_first = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+        if !valid_first || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') { return Err(format!("Ungültiger Name für eine Umgebungsvariable: {name}")); }
+        if value.contains('\0') { return Err(format!("Der Wert von {name} enthält ein ungültiges Nullzeichen.")); }
+        if value.len() > 16_384 { return Err(format!("Der Wert von {name} ist zu lang (maximal 16 KB).")); }
+    }
+    if !settings.wrapper_command.trim().is_empty() { parse_wrapper_command(&settings.wrapper_command)?; }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_global_launch_settings(app: tauri::AppHandle) -> Result<LaunchSettings, String> { read_global_launch_settings(&app) }
+
+#[tauri::command]
+fn save_global_launch_settings(app: tauri::AppHandle, settings: LaunchSettings) -> Result<(), String> {
+    validate_launch_settings(&settings)?;
+    let path = global_launch_settings_path(&app)?;
+    fs::write(path, serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?).map_err(|e| format!("Globale Startoptionen konnten nicht gespeichert werden: {e}"))
+}
+
 #[tauri::command]
 fn get_auth_status(app: tauri::AppHandle) -> Result<AuthStatus, String> {
     let client_id=MICROSOFT_CLIENT_ID.to_string();
@@ -252,6 +327,73 @@ async fn test_microsoft_login(app: tauri::AppHandle) -> Result<AuthProfile, Stri
     }).await.map_err(|e|e.to_string())?
 }
 
+fn refresh_minecraft_session(app: &tauri::AppHandle) -> Result<mc_launcher_core::types::microsoft_types::CompleteLoginResponse, String> {
+    let refresh = auth_entry()?.get_password().map_err(|_| "Kein Microsoft-Konto verbunden. Bitte melde dich erneut an.".to_string())?;
+    let session = msa::complete_refresh(MICROSOFT_CLIENT_ID, None, &refresh).map_err(|e| format!("Minecraft-Anmeldung fehlgeschlagen: {e}"))?;
+    if !session.refresh_token.is_empty() {
+        auth_entry()?.set_password(&session.refresh_token).map_err(|e| format!("Anmeldedaten konnten nicht erneuert werden: {e}"))?;
+    }
+    let profile = AuthProfile { id: session.id.clone(), name: session.name.clone() };
+    fs::write(auth_profile_path(app)?, serde_json::to_vec(&profile).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(session)
+}
+
+#[tauri::command]
+async fn get_minecraft_cosmetics(app: tauri::AppHandle) -> Result<MinecraftCosmetics, String> {
+    let session = tauri::async_runtime::spawn_blocking(move || refresh_minecraft_session(&app)).await.map_err(|e| e.to_string())??;
+    Ok(MinecraftCosmetics {
+        skins: session.skins.into_iter().map(|skin| MinecraftSkin { id: skin.id, state: skin.state, url: skin.url, variant: skin.variant }).collect(),
+        capes: session.capes.into_iter().map(|cape| MinecraftCape { id: cape.id, state: cape.state, url: cape.url, alias: cape.alias }).collect(),
+    })
+}
+
+#[tauri::command]
+async fn upload_minecraft_skin(app: tauri::AppHandle, skin_path: String, variant: String) -> Result<(), String> {
+    let variant = variant.to_lowercase();
+    if variant != "classic" && variant != "slim" { return Err("Bitte wähle das Steve- oder Alex-Modell aus.".into()); }
+    let bytes = fs::read(&skin_path).map_err(|e| format!("Skin-Datei konnte nicht gelesen werden: {e}"))?;
+    if bytes.len() > 2 * 1024 * 1024 { return Err("Die Skin-PNG darf höchstens 2 MB groß sein.".into()); }
+    if bytes.len() < 24 || bytes.get(..8) != Some(&b"\x89PNG\r\n\x1a\n"[..]) { return Err("Bitte wähle eine gültige PNG-Skin-Datei aus.".into()); }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().map_err(|_| "Ungültige PNG-Datei.")?);
+    let height = u32::from_be_bytes(bytes[20..24].try_into().map_err(|_| "Ungültige PNG-Datei.")?);
+    if width != 64 || (height != 64 && height != 32) { return Err("Minecraft-Skins müssen 64 × 64 oder 64 × 32 Pixel groß sein.".into()); }
+    let session = tauri::async_runtime::spawn_blocking(move || refresh_minecraft_session(&app)).await.map_err(|e| e.to_string())??;
+    let boundary = format!("----ModhavenSkin{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+    let mut body = Vec::with_capacity(bytes.len() + 256);
+    write!(body, "--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{variant}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n").map_err(|e| e.to_string())?;
+    body.extend_from_slice(&bytes);
+    write!(body, "\r\n--{boundary}--\r\n").map_err(|e| e.to_string())?;
+    let response = reqwest::Client::new().post("https://api.minecraftservices.com/minecraft/profile/skins")
+        .bearer_auth(session.access_token).header(reqwest::header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        .body(body).send().await.map_err(|e| format!("Skin konnte nicht hochgeladen werden: {e}"))?;
+    if !response.status().is_success() {
+        return Err(match response.status().as_u16() {
+            401 | 403 => "Minecraft hat die Skin-Änderung abgelehnt. Bitte prüfe die Anmeldung und versuche es erneut.".to_string(),
+            status => format!("Minecraft konnte den Skin nicht speichern (HTTP {status})."),
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn select_minecraft_cape(app: tauri::AppHandle, cape_id: String) -> Result<(), String> {
+    let session = tauri::async_runtime::spawn_blocking(move || refresh_minecraft_session(&app)).await.map_err(|e| e.to_string())??;
+    if !session.capes.iter().any(|cape| cape.id == cape_id) { return Err("Dieses Cape gehört nicht zu diesem Minecraft-Konto.".into()); }
+    let response = reqwest::Client::new().put("https://api.minecraftservices.com/minecraft/profile/capes/active")
+        .bearer_auth(session.access_token).json(&serde_json::json!({"capeId": cape_id})).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() { return Err(format!("Minecraft konnte das Cape nicht aktivieren (HTTP {}).", response.status().as_u16())); }
+    Ok(())
+}
+
+#[tauri::command]
+async fn hide_minecraft_cape(app: tauri::AppHandle) -> Result<(), String> {
+    let session = tauri::async_runtime::spawn_blocking(move || refresh_minecraft_session(&app)).await.map_err(|e| e.to_string())??;
+    let response = reqwest::Client::new().delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+        .bearer_auth(session.access_token).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() { return Err(format!("Minecraft konnte das Cape nicht ausblenden (HTTP {}).", response.status().as_u16())); }
+    Ok(())
+}
+
 fn required_java(version:&str)->u32 {
     let parts=version.split('.').filter_map(|v|v.parse::<u32>().ok()).collect::<Vec<_>>();
     let minor=parts.get(1).copied().unwrap_or(0); let patch=parts.get(2).copied().unwrap_or(0);
@@ -300,12 +442,17 @@ async fn launch_instance(app: tauri::AppHandle, instance_id: String) -> Result<(
 
 fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
     let base=instance_path(&app,id)?; let data=fs::read(base.join("modhaven-instance.json")).map_err(|e|e.to_string())?; let info:InstanceInfo=serde_json::from_slice(&data).map_err(|e|e.to_string())?;
+    let global_settings = read_global_launch_settings(&app)?;
+    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false };
+    validate_launch_settings(&global_settings)?;
+    validate_launch_settings(&instance_settings)?;
     let client_id=get_auth_status(app.clone())?.client_id; if client_id.trim().is_empty(){return Err("Bitte richte zuerst deine Microsoft-App-ID ein.".into());}
     let refresh=auth_entry()?.get_password().map_err(|_|"Melde dich zuerst mit deinem Microsoft-Konto an.".to_string())?;
     let account_data=msa::complete_refresh(client_id.trim(),None,&refresh).map_err(|e|format!("Microsoft-Anmeldung ist abgelaufen. Bitte melde dich erneut an. ({e})"))?;
     if !account_data.refresh_token.is_empty(){auth_entry()?.set_password(&account_data.refresh_token).map_err(|e|format!("Microsoft-Token konnte nicht im Windows-Schlüsselspeicher erneuert werden: {e}"))?;}
     let account=Account::Microsoft{username:account_data.name,uuid:account_data.id,access_token:account_data.access_token};
     let mc_dir=base.join(".minecraft"); fs::create_dir_all(&mc_dir).map_err(|e|e.to_string())?;
+    apply_display_preferences(&mc_dir.join("options.txt"), &info.display_mode, info.window_width, info.window_height)?;
     let launcher=Launcher::new(&mc_dir);
     launcher.install(InstallRequest::vanilla(&info.version)).map_err(|e|format!("Minecraft-Dateien konnten nicht vorbereitet werden: {e}"))?;
     let java_info=mc_launcher_core::runtime::get_version_runtime_information(&info.version,&mc_dir);
@@ -335,8 +482,129 @@ fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
     } else { info.max_memory_mb };
     command.args.insert(0, format!("-Xmx{}M", max_memory_mb));
     command.args.insert(0, format!("-Xms{}M", info.min_memory_mb));
-    let mut child=Command::new(&command.executable).args(&command.args).current_dir(&command.working_dir).envs(command.env).spawn().map_err(|e|format!("Minecraft konnte nicht gestartet werden: {e}"))?;
-    std::thread::spawn(move||{let _=child.wait();}); Ok(())
+    let mut launch_environment = command.env.into_iter().collect::<BTreeMap<_,_>>();
+    launch_environment.extend(global_settings.environment_variables.clone());
+    launch_environment.extend(instance_settings.environment_variables.clone());
+    launch_environment.insert("MODHAVEN_INSTANCE_ID".into(), info.id.clone());
+    launch_environment.insert("MODHAVEN_INSTANCE_NAME".into(), info.name.clone());
+    launch_environment.insert("MODHAVEN_INSTANCE_PATH".into(), info.path.clone());
+    launch_environment.insert("MODHAVEN_GAME_VERSION".into(), info.version.clone());
+    launch_environment.insert("MODHAVEN_MODLOADER".into(), info.loader.clone());
+    let mut pre_hooks = Vec::new();
+    if !global_settings.pre_command.trim().is_empty() { pre_hooks.push(("Globaler Vor-Befehl", global_settings.pre_command.as_str())); }
+    if !instance_settings.pre_command.trim().is_empty() { pre_hooks.push(("Instanz-Vor-Befehl", instance_settings.pre_command.as_str())); }
+    for (label, script) in pre_hooks { run_shell_hook(script, label, &command.working_dir, &launch_environment, None)?; }
+
+    let wrapper = if instance_settings.wrapper_command.trim().is_empty() { &global_settings.wrapper_command } else { &instance_settings.wrapper_command };
+    let wrapper_parts = parse_wrapper_command(wrapper)?;
+    let mut process = if let Some((program, args)) = wrapper_parts.split_first() {
+        let mut wrapped = Command::new(program);
+        wrapped.args(args).arg(&command.executable).args(&command.args);
+        wrapped
+    } else {
+        let mut direct = Command::new(&command.executable);
+        direct.args(&command.args);
+        direct
+    };
+    process.current_dir(&command.working_dir).envs(&launch_environment);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        process.creation_flags(0x08000000);
+    }
+    let mut child=process.spawn().map_err(|e|format!("Minecraft konnte nicht gestartet werden: {e}"))?;
+    let hide_window = global_settings.hide_window_when_game_runs;
+    if hide_window { if let Some(window)=app.get_webview_window("main") { let _=window.hide(); } }
+    let started_at = Instant::now();
+    let manifest_path = base.join("modhaven-instance.json");
+    let app_for_monitor = app.clone();
+    let mut post_hooks = Vec::new();
+    if !instance_settings.post_command.trim().is_empty() { post_hooks.push(("Instanz-Nach-Befehl".to_string(), instance_settings.post_command)); }
+    if !global_settings.post_command.trim().is_empty() { post_hooks.push(("Globaler Nach-Befehl".to_string(), global_settings.post_command)); }
+    let working_dir = command.working_dir;
+    let log_path = base.join("modhaven-hook-errors.log");
+    std::thread::spawn(move || {
+        let exit_code = child.wait().ok().and_then(|status| status.code()).unwrap_or(-1);
+        for (label, script) in post_hooks {
+            if let Err(error) = run_shell_hook(&script, &label, &working_dir, &launch_environment, Some(exit_code)) {
+                if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                    let _ = writeln!(log, "[{label}] {error}");
+                }
+            }
+        }
+        if let Ok(bytes)=fs::read(&manifest_path) {
+            if let Ok(mut info)=serde_json::from_slice::<InstanceInfo>(&bytes) {
+                info.play_time_seconds=info.play_time_seconds.saturating_add(started_at.elapsed().as_secs());
+                if let Ok(data)=serde_json::to_vec_pretty(&info) { let _=fs::write(&manifest_path,data); let _=app_for_monitor.emit("instance-playtime-updated",serde_json::json!({"instanceId":info.id,"playTimeSeconds":info.play_time_seconds})); }
+            }
+        }
+        if hide_window { if let Some(window)=app_for_monitor.get_webview_window("main") { let _=window.show(); let _=window.set_focus(); } }
+    });
+    Ok(())
+}
+
+fn apply_display_preferences(options_path: &Path, mode: &str, width: u32, height: u32) -> Result<(), String> {
+    if mode == "default" { return Ok(()); }
+    if !matches!(mode, "fullscreen" | "windowed") { return Err("Unbekannter Anzeigemodus für Minecraft.".into()); }
+    if !(640..=7680).contains(&width) || !(480..=4320).contains(&height) { return Err("Die Fenstergröße muss mindestens 640 × 480 und höchstens 7680 × 4320 Pixel betragen.".into()); }
+    let current=fs::read_to_string(options_path).unwrap_or_default();
+    let mut options=BTreeMap::<String,String>::new();
+    for line in current.lines() { if let Some((key,value))=line.split_once(':') { options.insert(key.to_string(),value.to_string()); } }
+    options.insert("fullscreen".into(),(mode=="fullscreen").to_string());
+    options.insert("overrideWidth".into(),if mode=="windowed" { width.to_string() } else { "0".into() });
+    options.insert("overrideHeight".into(),if mode=="windowed" { height.to_string() } else { "0".into() });
+    let data=options.into_iter().map(|(key,value)|format!("{key}:{value}")).collect::<Vec<_>>().join("\n")+"\n";
+    fs::write(options_path,data).map_err(|e|format!("Minecraft-Anzeigeeinstellungen konnten nicht gespeichert werden: {e}"))
+}
+
+fn parse_wrapper_command(input: &str) -> Result<Vec<String>, String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut started = false;
+    let mut chars = input.trim().chars().peekable();
+    while let Some(ch) = chars.next() {
+        if escaped { current.push(ch); escaped = false; started = true; continue; }
+        if ch == '\\' && chars.peek().is_some_and(|next| matches!(next, '\\' | '"' | '\'' | ' ' | '\t')) { escaped = true; continue; }
+        if let Some(active_quote) = quote {
+            if ch == active_quote { quote = None; } else { current.push(ch); }
+            started = true;
+            continue;
+        }
+        if ch == '"' || ch == '\'' { quote = Some(ch); started = true; continue; }
+        if ch.is_whitespace() {
+            if started { parts.push(std::mem::take(&mut current)); started = false; }
+        } else { current.push(ch); started = true; }
+    }
+    if escaped { current.push('\\'); }
+    if quote.is_some() { return Err("Im Wrapper-Befehl fehlt ein schließendes Anführungszeichen.".into()); }
+    if started { parts.push(current); }
+    Ok(parts)
+}
+
+fn run_shell_hook(script: &str, label: &str, working_dir: &Path, environment: &BTreeMap<String, String>, exit_code: Option<i32>) -> Result<(), String> {
+    if script.trim().is_empty() { return Ok(()); }
+    let mut scoped_environment = environment.clone();
+    if let Some(code) = exit_code { scoped_environment.insert("MODHAVEN_EXIT_CODE".into(), code.to_string()); }
+    let mut shell = if cfg!(windows) {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/D", "/S", "/C", script]);
+        command
+    } else {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    };
+    shell.current_dir(working_dir).envs(&scoped_environment);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        shell.creation_flags(0x08000000);
+    }
+    let status: ExitStatus = shell.status().map_err(|e| format!("{label} konnte nicht gestartet werden: {e}"))?;
+    if !status.success() { return Err(format!("{label} wurde mit Status {} beendet.", status.code().map(|code| code.to_string()).unwrap_or_else(|| "unbekannt".into()))); }
+    Ok(())
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -345,6 +613,21 @@ fn text(value: &Value, key: &str) -> String {
 
 fn number(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or_default()
+}
+
+fn curseforge_download_error(status: reqwest::StatusCode, item: &str) -> String {
+    match status.as_u16() {
+        403 => format!("CurseForge verweigert den Download von {item} (403). Prüfe deinen API-Key; möglicherweise ist dieser Inhalt für Drittanbieter-Launcher gesperrt. Modhaven umgeht solche Sperren nicht."),
+        404 => format!("Die CurseForge-Datei für {item} ist nicht verfügbar (404). Sie wurde möglicherweise entfernt oder ist nicht mehr herunterladbar."),
+        code => format!("CurseForge-Download für {item} fehlgeschlagen (HTTP {code})."),
+    }
+}
+
+fn check_curseforge_file_available(file: &Value, item: &str) -> Result<(), String> {
+    if file.get("isAvailable").and_then(Value::as_bool) == Some(false) {
+        return Err(format!("CurseForge markiert {item} als nicht verfügbar. Modhaven lädt die Datei nicht über Umwege herunter."));
+    }
+    Ok(())
 }
 
 fn parse_author_memory_mb(description: &str) -> Option<u32> {
@@ -728,7 +1011,7 @@ fn create_instance(app: tauri::AppHandle, name: String, version: String, loader:
     if path.exists(){return Err("Es gibt bereits einen Instanzordner mit diesem Namen.".into());}
     let mods_path = path.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_path).map_err(|e| format!("Instanzordner konnte nicht erstellt werden: {e}"))?;
-    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new() };
+    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(path.join("modhaven-instance.json"), json).map_err(|e| e.to_string())?;
     fs::write(path.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\n", info.version, info.loader)).map_err(|e| e.to_string())?;
@@ -761,13 +1044,17 @@ fn rename_instance(app: tauri::AppHandle, instance_id: String, name: String, ren
 }
 
 #[tauri::command]
-fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool) -> Result<InstanceInfo, String> {
+fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool, pre_command: String, post_command: String, wrapper_command: String, environment_variables: BTreeMap<String, String>, display_mode: String, window_width: u32, window_height: u32) -> Result<InstanceInfo, String> {
     if !(512..=32768).contains(&min_memory_mb) || !(1024..=65536).contains(&max_memory_mb) || min_memory_mb > max_memory_mb {
         return Err("Der Arbeitsspeicher muss zwischen 512 MB und 32 GB (Minimum) sowie 1 und 64 GB (Maximum) liegen; das Minimum darf nicht größer als das Maximum sein.".into());
     }
     let base = instance_path(&app, &instance_id)?;
     let manifest = base.join("modhaven-instance.json");
     let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let launch_settings = LaunchSettings { pre_command: pre_command.clone(), post_command: post_command.clone(), wrapper_command: wrapper_command.clone(), environment_variables: environment_variables.clone(), hide_window_when_game_runs: false };
+    validate_launch_settings(&launch_settings)?;
+    if !matches!(display_mode.as_str(), "default" | "fullscreen" | "windowed") { return Err("Unbekannter Minecraft-Anzeigemodus.".into()); }
+    if display_mode == "windowed" && (!(640..=7680).contains(&window_width) || !(480..=4320).contains(&window_height)) { return Err("Die Fenstergröße muss mindestens 640 × 480 und höchstens 7680 × 4320 Pixel betragen.".into()); }
     let java_path = java_path.trim();
     if !java_path.is_empty() {
         let (_, major) = inspect_java(Path::new(java_path)).ok_or_else(|| "Die ausgewählte Datei ist keine startbare Java-Installation.".to_string())?;
@@ -778,6 +1065,13 @@ fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path:
     info.min_memory_mb = min_memory_mb;
     info.max_memory_mb = max_memory_mb;
     info.auto_memory = auto_memory;
+    info.pre_command = pre_command;
+    info.post_command = post_command;
+    info.wrapper_command = wrapper_command;
+    info.environment_variables = environment_variables;
+    info.display_mode = display_mode;
+    info.window_width = window_width;
+    info.window_height = window_height;
     fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(info)
 }
@@ -909,16 +1203,18 @@ async fn pack_archive_url(client: &reqwest::Client, pack: &Pack, key: &str, sele
     let files = response.get("data").and_then(Value::as_array).ok_or("CurseForge hat keine Pack-Dateien zurückgegeben.")?;
     for file in files.iter().filter(|f| selected_id.is_empty() || f.get("id").map(Value::to_string).as_deref() == Some(selected_id)) {
         if !text(file, "fileName").to_lowercase().ends_with(".zip") { continue; }
+        check_curseforge_file_available(file, "dieses Modpack")?;
         let mut url = text(file, "downloadUrl");
         if url.is_empty() {
             let file_id = file.get("id").map(Value::to_string).unwrap_or_default();
-            let result: Value = client.get(format!("https://api.curseforge.com/v1/mods/{}/files/{file_id}/download-url", pack.id)).header("x-api-key", key).send().await
-                .map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+            let response = client.get(format!("https://api.curseforge.com/v1/mods/{}/files/{file_id}/download-url", pack.id)).header("x-api-key", key).send().await.map_err(|e| e.to_string())?;
+            if !response.status().is_success() { return Err(curseforge_download_error(response.status(), "dieses Modpack")); }
+            let result: Value = response.json().await.map_err(|e| e.to_string())?;
             url = result.get("data").and_then(Value::as_str).unwrap_or_default().to_string();
         }
         if !url.is_empty() { return Ok(url); }
     }
-    Err("CurseForge stellt kein direkt herunterladbares Modpack-Archiv bereit.".into())
+    Err("CurseForge stellt für diese Modpack-Version keinen Download-Link bereit. Wenn der Autor Drittanbieter-Downloads gesperrt hat, kann Modhaven diese Sperre nicht umgehen.".into())
 }
 
 fn extract_zip(bytes: &[u8], destination: &Path) -> Result<(), String> {
@@ -1110,10 +1406,13 @@ async fn import_curseforge_pack(client: &reqwest::Client, stage: &Path, instance
         let file_id = file.get("fileID").and_then(Value::as_u64).map(|id| id.to_string()).unwrap_or_default();
         if project_id.is_empty() || file_id.is_empty() { continue; }
         if key.trim().is_empty() { return Err("Dieses CurseForge-Archiv verweist auf Downloads. Verbinde zuerst deinen CurseForge-API-Key; Dateien im Ordner overrides funktionieren auch ohne Key.".into()); }
-        let result: Value = client.get(format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url")).header("x-api-key", key).send().await
-            .map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+        let result_response = client.get(format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url")).header("x-api-key", key).send().await.map_err(|e| e.to_string())?;
+        if !result_response.status().is_success() { return Err(curseforge_download_error(result_response.status(), "eine Modpack-Datei")); }
+        let result: Value = result_response.json().await.map_err(|e| e.to_string())?;
         let Some(url) = result.get("data").and_then(Value::as_str) else { continue; };
-        let response = client.get(url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
+        let response = client.get(url).send().await.map_err(|e| e.to_string())?;
+        if !response.status().is_success() { return Err(curseforge_download_error(response.status(), "eine Modpack-Datei")); }
+        let response = response.error_for_status().map_err(|e| e.to_string())?;
         let bytes = response.bytes().await.map_err(|e| e.to_string())?;
         fs::write(mods_dir.join(format!("{project_id}-{file_id}.jar")), bytes).map_err(|e| e.to_string())?;
     }
@@ -1201,7 +1500,9 @@ async fn import_instance_archive(app: tauri::AppHandle, archive_path: String, cu
 async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, curseforge_key: String, pack_version_id: String, pack_version_label: String) -> Result<InstanceInfo, String> {
     let client = reqwest::Client::builder().user_agent("Modhaven/0.2 (modpack launcher)").build().map_err(|e| e.to_string())?;
     let url = pack_archive_url(&client, &pack, &curseforge_key, &pack_version_id).await?;
-    let response = client.get(url).send().await.map_err(|e| format!("Pack-Download: {e}"))?.error_for_status().map_err(|e| e.to_string())?;
+    let response = client.get(url).send().await.map_err(|e| format!("Pack-Download: {e}"))?;
+    if pack.source == "CurseForge" && !response.status().is_success() { return Err(curseforge_download_error(response.status(), "dieses Modpack")); }
+    let response = response.error_for_status().map_err(|e| e.to_string())?;
     let archive = response.bytes().await.map_err(|e| e.to_string())?;
     let mut instance = create_instance(app, instance_name, pack.version.clone(), pack.loader.clone(), String::new())?;
     let base = PathBuf::from(&instance.path);
@@ -1316,16 +1617,18 @@ async fn curseforge_mod_file(client: &reqwest::Client, id: &str, version: &str, 
     for file in files.iter().filter(|f|version_id.is_empty()||f.get("id").map(Value::to_string).as_deref()==Some(version_id)) {
         let name = text(file, "fileName");
         if !name.to_lowercase().ends_with(if kind == "mod" { ".jar" } else { ".zip" }) { continue; }
+        check_curseforge_file_available(file, "diese CurseForge-Datei")?;
         let mut url = text(file, "downloadUrl");
         if url.is_empty() {
             let file_id = file.get("id").map(Value::to_string).unwrap_or_default();
-            let result: Value = client.get(format!("https://api.curseforge.com/v1/mods/{id}/files/{file_id}/download-url")).header("x-api-key", key).send().await
-                .map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+            let response = client.get(format!("https://api.curseforge.com/v1/mods/{id}/files/{file_id}/download-url")).header("x-api-key", key).send().await.map_err(|e| e.to_string())?;
+            if !response.status().is_success() { return Err(curseforge_download_error(response.status(), "diese CurseForge-Datei")); }
+            let result: Value = response.json().await.map_err(|e| e.to_string())?;
             url = result.get("data").and_then(Value::as_str).unwrap_or_default().to_string();
         }
         if !url.is_empty() { return Ok((url, name, file.get("id").map(Value::to_string).unwrap_or_default())); }
     }
-    Err("CurseForge stellt für diese Mod keine passende JAR-Datei bereit.".into())
+    Err("CurseForge stellt für diese Version keinen Download-Link bereit. Die Datei kann entfernt oder für Drittanbieter-Launcher gesperrt sein; Modhaven umgeht solche Sperren nicht.".into())
 }
 
 #[tauri::command]
@@ -1343,7 +1646,9 @@ async fn install_mod(app: tauri::AppHandle, instance_id: String, mod_project: Pa
     } else {
         curseforge_mod_file(&client, &mod_project.id, &version, if kind == "mod" { &loader } else { "" }, &curseforge_key, &kind, &file_version_id).await?
     };
-    let response = client.get(&url).send().await.map_err(|e| format!("Mod-Download: {e}"))?.error_for_status().map_err(|e| e.to_string())?;
+    let response = client.get(&url).send().await.map_err(|e| format!("Mod-Download: {e}"))?;
+    if mod_project.source == "CurseForge" && !response.status().is_success() { return Err(curseforge_download_error(response.status(), "diese Mod")); }
+    let response = response.error_for_status().map_err(|e| e.to_string())?;
     let bytes = response.bytes().await.map_err(|e| e.to_string())?;
     let extension = if kind == "mod" { ".jar" } else { ".zip" };
     let leaf = Path::new(&original_name).file_name().and_then(|s| s.to_str()).unwrap_or("content.zip");
@@ -1485,7 +1790,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
+        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
