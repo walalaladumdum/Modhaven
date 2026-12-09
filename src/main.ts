@@ -22,7 +22,7 @@ type MinecraftCosmetics = {skins:MinecraftSkin[];capes:MinecraftCape[]};
 
 function environmentVariablesToText(variables:Record<string,string>|undefined){return Object.entries(variables||{}).map(([name,value])=>`${name}=${value}`).join("\n");}
 function parseEnvironmentVariables(value:string){const result:Record<string,string>={};for(const [index,line] of value.split(/\r?\n/).entries()){if(!line.trim())continue;const separator=line.indexOf("=");if(separator<1)throw new Error(`Umgebungsvariable in Zeile ${index+1} braucht das Format NAME=Wert.`);const name=line.slice(0,separator).trim();if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))throw new Error(`Ungültiger Variablenname in Zeile ${index+1}: ${name}`);result[name]=line.slice(separator+1);}return result;}
-type Page = "Entdecken" | "Meine Instanzen" | "Favoriten" | "Vergleich" | "Einstellungen";
+type Page = "Entdecken" | "Meine Instanzen" | "Favoriten" | "Vergleich" | "Log" | "Einstellungen";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const keyName = "modhaven.curseforgeKey";
@@ -46,6 +46,7 @@ app.innerHTML = `
         <button class="nav-item" data-page="Vergleich"><span class="nav-icon">⇄</span><span>Vergleich</span></button>
       </nav>
       <div class="sidebar-bottom">
+        <button class="nav-item" data-page="Log"><span class="nav-icon">☰</span><span>Log</span></button>
         <button class="nav-item settings-nav" data-page="Einstellungen"><span class="nav-icon">⚙</span><span>Einstellungen</span></button>
         <div class="sidebar-version">MODHAVEN DESKTOP <span>0.2</span></div>
       </div>
@@ -120,6 +121,52 @@ async function openMicrosoftDialog(forceLogin=false){
   });
 }
 
+async function renderLogPage() {
+  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DIAGNOSE</div><h1>Log</h1><p>Alle Start- und Fehlermeldungen der App. Nützlich, wenn etwas hängen bleibt oder Java fehlt.</p></div><div class="instance-toolbar"><button class="button secondary" id="log-refresh">Aktualisieren</button><button class="button secondary" id="log-clear">Log leeren</button><button class="button secondary" id="log-open-folder">Ordner öffnen</button></div></div><div class="log-meta" id="log-path">Pfad wird geladen …</div><pre class="log-viewer" id="log-content">Log wird geladen …</pre>`;
+
+  const content = view.querySelector<HTMLElement>("#log-content")!;
+  const pathEl = view.querySelector<HTMLElement>("#log-path")!;
+
+  const load = async () => {
+    content.textContent = "Log wird geladen …";
+    try {
+      const [text, path] = await Promise.all([
+        invoke<string>("read_log"),
+        invoke<string>("get_log_path"),
+      ]);
+      pathEl.textContent = path || "Kein Log-Pfad";
+      content.textContent = text.trim() ? text : "Noch keine Einträge. Starte eine Instanz, dann erscheinen hier die Meldungen.";
+      content.scrollTop = content.scrollHeight;
+    } catch (e) {
+      content.textContent = `Log konnte nicht geladen werden:\n${e}`;
+    }
+  };
+
+  view.querySelector("#log-refresh")!.addEventListener("click", () => { void load(); });
+  view.querySelector("#log-clear")!.addEventListener("click", async () => {
+    try {
+      await invoke("clear_log");
+      toast("Log geleert.");
+      void load();
+    } catch (e) {
+      toast(`Log konnte nicht geleert werden: ${e}`);
+    }
+  });
+  view.querySelector("#log-open-folder")!.addEventListener("click", async () => {
+    try {
+      const path = await invoke<string>("get_log_path");
+      // Ordnerpfad = Datei ohne Dateiname
+      const folder = path.replace(/[\\/][^\\/]+$/, "");
+      if (folder) await openUrl(folder.startsWith("/") || folder.includes(":\\") ? `file:///${folder.replace(/\\/g, "/")}` : folder);
+      else toast("Log-Ordner nicht gefunden.");
+    } catch (e) {
+      toast(`Ordner konnte nicht geöffnet werden: ${e}`);
+    }
+  });
+
+  void load();
+}
+
 async function renderSettingsPage(){
   let accountStatus:AuthStatus|null=null;
   view.innerHTML=`<div class="simple-heading"><div><div class="eyebrow">MODHAVEN ANPASSEN</div><h1>Einstellungen</h1><p>Anbieter-Zugänge, Microsoft-Konto und erweiterte Speicheroptionen.</p></div></div><div class="settings-layout"><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⇄</span><div><h2>Verbindungen</h2><p>Deine Zugangsdaten bleiben lokal auf diesem Gerät.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>CurseForge API-Key</strong><span>Für Suche, Pack-Details und Downloads auf CurseForge.</span></div><div class="settings-control"><input class="text-field" id="settings-curseforge-key" type="password" autocomplete="off" placeholder="API-Key einfügen" value="${esc(localStorage.getItem(keyName)||"")}"><button class="button primary" id="settings-save-key">Speichern</button></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Microsoft-Konto</strong><span id="settings-account-state">Verbindungsstatus wird geladen …</span></div><div class="settings-actions"><button class="button secondary" id="settings-account-action">Konto verbinden</button><button class="button secondary" id="settings-test-auth" disabled>Verbindung testen</button></div></div><div class="account-test-result" id="settings-test-result">Der Test prüft dein Minecraft-Profil, ohne das Spiel zu starten.</div><div class="settings-item cosmetics-manager"><div class="settings-item-copy"><strong>Minecraft-Skin und Cape</strong><span>Lade deinen aktuellen Java-Skin und wähle ein Cape aus deinem Konto.</span></div><div class="cosmetics-preview"><img id="cosmetics-skin-preview" alt="Aktueller Minecraft-Skin" hidden><span id="cosmetics-skin-empty">Kein Skin geladen</span><div><strong id="cosmetics-skin-name">Minecraft-Profil</strong><small id="cosmetics-cape-name">Cape wird noch nicht geladen</small></div></div><div class="cosmetics-controls"><label class="select-wrap"><span>SKIN-MODELL</span><select id="cosmetics-skin-variant" class="text-field"><option value="classic">Steve (Classic)</option><option value="slim">Alex (Slim)</option></select></label><button class="button secondary" id="cosmetics-change-skin" disabled>Skin-PNG auswählen</button><label class="select-wrap"><span>VERFÜGBARES CAPE</span><select id="cosmetics-cape" class="text-field" disabled><option value="">Kein Cape</option></select></label><div class="settings-actions"><button class="button secondary" id="cosmetics-apply-cape" disabled>Cape anlegen</button><button class="button secondary" id="cosmetics-hide-cape" disabled>Cape ausblenden</button><button class="button quiet" id="cosmetics-refresh" disabled>Aktualisieren</button></div></div><div class="account-test-result" id="cosmetics-result">Melde dich mit deinem Microsoft-Konto an, um Skin und Capes zu verwalten. Eigene Capes können nicht hochgeladen werden.</div></div></section><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⚙</span><div><h2>Erweiterte Einstellungen</h2><p>Speicherort, Startverhalten und zusätzliche Minecraft-Dateien.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Modhaven-Datenordner</strong><span>Hier liegen deine Instanzen, Mods, Ressourcenpakete, Shader und verwaltete Java-Versionen.</span></div><div class="settings-control"><input class="text-field" id="settings-storage-path" readonly value="Lade Speicherort …"><button class="button secondary" id="settings-change-storage">Ordner ändern …</button></div></div><div class="inline-note">Der Wechsel öffnet einen Systemdialog und verschiebt deine vorhandenen Instanzdaten.</div><details class="launch-settings" open><summary>Globale Startbefehle und Umgebungsvariablen</summary><p class="inline-note">Diese Werte gelten für alle Instanzen. Instanzwerte überschreiben globale Umgebungsvariablen. Befehle werden mit deinen Windows- bzw. Linux/macOS-Benutzerrechten ausgeführt.</p><label class="field-label" for="global-pre-command">Vor dem Spielstart</label><textarea class="text-field launch-command-field" id="global-pre-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-post-command">Nach dem Spielende</label><textarea class="text-field launch-command-field" id="global-post-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-wrapper-command">Wrapper für Minecraft</label><input class="text-field" id="global-wrapper-command" placeholder="z. B. mangohud (Programm und Argumente)"><label class="field-label" for="global-environment">Umgebungsvariablen · eine pro Zeile</label><textarea class="text-field launch-command-field" id="global-environment" placeholder="NAME=Wert"></textarea><label class="auto-memory-option hide-launcher-option"><input id="hide-launcher-while-playing" type="checkbox"><span><strong>Modhaven während des Spielens ausblenden</strong><small>Das Fenster erscheint automatisch wieder, wenn Minecraft geschlossen wird.</small></span></label><div class="inline-note">Reihenfolge: globaler Vorbefehl → Instanz-Vorbefehl → Spiel → Instanz-Nachbefehl → globaler Nachbefehl. Verfügbare Kontextvariablen: MODHAVEN_INSTANCE_ID, MODHAVEN_INSTANCE_NAME, MODHAVEN_INSTANCE_PATH, MODHAVEN_GAME_VERSION, MODHAVEN_MODLOADER.</div><div class="settings-actions launch-save"><button class="button primary" id="global-launch-save">Startoptionen speichern</button></div></details></section></div>`;
@@ -187,6 +234,7 @@ function renderCards(list: Pack[], empty: string) {
 function render() {
   document.querySelector("#crumb")!.textContent = activePage;
   if(activePage==="Einstellungen"){renderSettingsPage();return;}
+  if(activePage==="Log"){void renderLogPage();return;}
   if (activePage === "Entdecken") {
     view.innerHTML = discoveryMarkup();
     document.querySelector<HTMLFormElement>("#search-form")!.addEventListener("submit", e => { e.preventDefault(); search(); });

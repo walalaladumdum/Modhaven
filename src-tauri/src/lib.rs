@@ -1,7 +1,7 @@
 use futures_util::{join, stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::{Command, ExitStatus}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::BTreeMap, fs, io::{BufRead, BufReader, Cursor, Write}, path::{Path, PathBuf}, process::{Command, ExitStatus, Stdio}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use tauri::{Emitter, Manager};
 use mc_launcher_core::{account::Account, auth::microsoft_account as msa, launcher::Launcher, install::InstallRequest, loader::{common::{LoaderSpec, LoaderVersion}}, command::builder::LaunchOptions};
 
@@ -223,6 +223,7 @@ struct ContentRelease { id: String, label: String, file_name: String }
 fn default_content_kind() -> String { "mod".into() }
 
 fn auth_entry() -> Result<keyring::Entry, String> { keyring::Entry::new("Modhaven", "microsoft-refresh-token").map_err(|e| e.to_string()) }
+
 fn modhaven_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&config).map_err(|e| e.to_string())?;
@@ -234,6 +235,62 @@ fn modhaven_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         }
     }
     Ok(config)
+}
+
+/// Pfad zur Log-Datei (liegt im Config-Ordner der App)
+fn log_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(modhaven_config_dir(app)?.join("modhaven.log"))
+}
+
+/// Schreibt eine Zeile in die Log-Datei. Fehler beim Schreiben werden stillschweigend ignoriert,
+/// damit Logging selbst nie die App abstürzen lässt.
+fn write_log(app: &tauri::AppHandle, level: &str, message: &str) {
+    let Ok(path) = log_file_path(app) else { return; };
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| {
+            let secs = d.as_secs();
+            let hours = (secs / 3600) % 24;
+            let minutes = (secs / 60) % 60;
+            let seconds = secs % 60;
+            format!("{hours:02}:{minutes:02}:{seconds:02}")
+        })
+        .unwrap_or_else(|_| "??:??:??".into());
+    let line = format!("[{timestamp}] [{level}] {message}\n");
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+fn log_info(app: &tauri::AppHandle, message: impl AsRef<str>) {
+    write_log(app, "INFO", message.as_ref());
+}
+
+fn log_error(app: &tauri::AppHandle, message: impl AsRef<str>) {
+    write_log(app, "ERROR", message.as_ref());
+}
+
+#[tauri::command]
+fn get_log_path(app: tauri::AppHandle) -> Result<String, String> {
+    log_file_path(&app).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn read_log(app: tauri::AppHandle) -> Result<String, String> {
+    let path = log_file_path(&app)?;
+    if !path.is_file() {
+        return Ok(String::new());
+    }
+    fs::read_to_string(&path).map_err(|e| format!("Log konnte nicht gelesen werden: {e}"))
+}
+
+#[tauri::command]
+fn clear_log(app: tauri::AppHandle) -> Result<(), String> {
+    let path = log_file_path(&app)?;
+    if path.exists() {
+        fs::write(&path, "").map_err(|e| format!("Log konnte nicht geleert werden: {e}"))?;
+    }
+    Ok(())
 }
 fn auth_profile_path(app: &tauri::AppHandle) -> Result<PathBuf, String> { Ok(modhaven_config_dir(app)?.join("microsoft-profile.json")) }
 
@@ -394,10 +451,53 @@ async fn hide_minecraft_cape(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Windows `\\?\`-Präfix entfernen. Java kann JARs und Natives mit diesem Präfix nicht laden
+/// (`ClassNotFoundException`, obwohl die Datei im Classpath steht).
+fn strip_windows_extended_prefix(value: &str) -> String {
+    value.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "")
+}
+
+fn strip_windows_extended_path(path: &Path) -> PathBuf {
+    PathBuf::from(strip_windows_extended_prefix(&path.to_string_lossy()))
+}
+
 fn required_java(version:&str)->u32 {
     let parts=version.split('.').filter_map(|v|v.parse::<u32>().ok()).collect::<Vec<_>>();
     let minor=parts.get(1).copied().unwrap_or(0); let patch=parts.get(2).copied().unwrap_or(0);
     if parts.first().copied().unwrap_or(1)>=26 {25} else if minor>=21 || (minor==20 && patch>=5) {21} else if minor>=18 {17} else if minor==17 {16} else {8}
+}
+
+/// Fallback-Namen der Mojang Java-Runtimes, falls die Version-JSON keine Komponente liefert.
+/// Reihenfolge = bevorzugte Kandidaten (erster Treffer im Manifest gewinnt).
+fn mojang_runtime_candidates(java_major: u32) -> &'static [&'static str] {
+    match java_major {
+        25.. => &["java-runtime-epsilon", "java-runtime-delta"],
+        21..=24 => &["java-runtime-delta", "java-runtime-gamma"],
+        17..=20 => &["java-runtime-gamma", "java-runtime-beta", "java-runtime-alpha"],
+        16 => &["java-runtime-beta", "java-runtime-alpha", "java-runtime-gamma"],
+        _ => &["jre-legacy", "java-runtime-alpha", "minecraft-java-exe"],
+    }
+}
+
+/// Wählt einen existierenden Runtime-Namen aus dem Mojang-Manifest.
+fn resolve_mojang_runtime_name(java_major: u32) -> Result<String, String> {
+    let available = mc_launcher_core::runtime::get_jvm_runtimes()
+        .map_err(|e| format!("Mojang Java-Runtime-Liste konnte nicht geladen werden: {e}"))?;
+    for candidate in mojang_runtime_candidates(java_major) {
+        if available.iter().any(|name| name == candidate) {
+            return Ok((*candidate).to_string());
+        }
+    }
+    // Letzter Fallback: irgendeine Runtime, deren Name zur Major-Version passt
+    if let Some(name) = available.into_iter().find(|n| n.contains("delta") && java_major >= 21
+        || n.contains("gamma") && java_major >= 17
+        || n.contains("legacy") && java_major <= 8)
+    {
+        return Ok(name);
+    }
+    Err(format!(
+        "Keine passende Mojang-Java-Runtime für Java {java_major} gefunden. Installiere bitte Java {java_major} manuell (z. B. Eclipse Temurin) und wähle den Pfad in den Instanz-Einstellungen."
+    ))
 }
 
 fn java_installations() -> Vec<JavaInstallation> {
@@ -441,45 +541,201 @@ async fn launch_instance(app: tauri::AppHandle, instance_id: String) -> Result<(
 }
 
 fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
-    let base=instance_path(&app,id)?; let data=fs::read(base.join("modhaven-instance.json")).map_err(|e|e.to_string())?; let info:InstanceInfo=serde_json::from_slice(&data).map_err(|e|e.to_string())?;
+    log_info(&app, format!("=== Launch gestartet für Instanz-ID: {id} ==="));
+
+    let base = match instance_path(&app, id) {
+        Ok(p) => { log_info(&app, format!("Instanz-Pfad: {}", p.display())); p }
+        Err(e) => { log_error(&app, format!("Instanz-Pfad nicht gefunden: {e}")); return Err(e); }
+    };
+    let data = match fs::read(base.join("modhaven-instance.json")) {
+        Ok(d) => d,
+        Err(e) => { let msg = e.to_string(); log_error(&app, format!("modhaven-instance.json lesen fehlgeschlagen: {msg}")); return Err(msg); }
+    };
+    let info: InstanceInfo = match serde_json::from_slice::<InstanceInfo>(&data) {
+        Ok(i) => {
+            log_info(&app, format!("Instanz geladen: name={}, version={}, loader={} {}", i.name, i.version, i.loader, i.loader_version));
+            i
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            log_error(&app, format!("Instanz-JSON ungültig: {msg}"));
+            return Err(msg);
+        }
+    };
+
     let global_settings = read_global_launch_settings(&app)?;
     let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false };
     validate_launch_settings(&global_settings)?;
     validate_launch_settings(&instance_settings)?;
-    let client_id=get_auth_status(app.clone())?.client_id; if client_id.trim().is_empty(){return Err("Bitte richte zuerst deine Microsoft-App-ID ein.".into());}
-    let refresh=auth_entry()?.get_password().map_err(|_|"Melde dich zuerst mit deinem Microsoft-Konto an.".to_string())?;
-    let account_data=msa::complete_refresh(client_id.trim(),None,&refresh).map_err(|e|format!("Microsoft-Anmeldung ist abgelaufen. Bitte melde dich erneut an. ({e})"))?;
-    if !account_data.refresh_token.is_empty(){auth_entry()?.set_password(&account_data.refresh_token).map_err(|e|format!("Microsoft-Token konnte nicht im Windows-Schlüsselspeicher erneuert werden: {e}"))?;}
-    let account=Account::Microsoft{username:account_data.name,uuid:account_data.id,access_token:account_data.access_token};
-    let mc_dir=base.join(".minecraft"); fs::create_dir_all(&mc_dir).map_err(|e|e.to_string())?;
-    apply_display_preferences(&mc_dir.join("options.txt"), &info.display_mode, info.window_width, info.window_height)?;
-    let launcher=Launcher::new(&mc_dir);
-    launcher.install(InstallRequest::vanilla(&info.version)).map_err(|e|format!("Minecraft-Dateien konnten nicht vorbereitet werden: {e}"))?;
-    let java_info=mc_launcher_core::runtime::get_version_runtime_information(&info.version,&mc_dir);
-    let java_major=java_info.as_ref().map(|v|v.java_major_version as u32).unwrap_or_else(||required_java(&info.version));
-    let java=if !info.java_path.trim().is_empty() {
-        let path=PathBuf::from(&info.java_path);
-        let (_, found_major)=inspect_java(&path).ok_or_else(||format!("Die ausgewählte Java-Datei kann nicht gestartet werden: {}",info.java_path))?;
-        if found_major<java_major{return Err(format!("Diese Instanz benötigt Java {java_major} oder neuer. Die ausgewählte Installation ist Java {found_major}."));}
-        path
-    } else { match find_compatible_java(java_major){Ok(path)=>path,Err(_)=>{
-        let runtime_name=java_info.map(|v|v.name).ok_or_else(||format!("Java {java_major} wird benötigt, aber Mojang hat keine passende Laufzeit für Minecraft {} bereitgestellt.",info.version))?;
-        let runtime_root=app.path().app_data_dir().map_err(|e|e.to_string())?.join("runtimes");
-        let path=mc_launcher_core::runtime::get_executable_path(&runtime_name,&runtime_root);
-        if path.as_ref().is_none_or(|p|!p.is_file()){
-            mc_launcher_core::runtime::install_jvm_runtime(&runtime_name,&runtime_root,&mc_launcher_core::types::CallbackDict::default()).map_err(|e|format!("Java {java_major} wird benötigt. Die passende Java-Laufzeit konnte nicht heruntergeladen werden: {e}"))?;
+
+    log_info(&app, "Microsoft-Anmeldung wird geprüft …");
+    let client_id = get_auth_status(app.clone())?.client_id;
+    if client_id.trim().is_empty() {
+        let msg = "Bitte richte zuerst deine Microsoft-App-ID ein.".to_string();
+        log_error(&app, &msg);
+        return Err(msg);
+    }
+    let refresh = match auth_entry()?.get_password() {
+        Ok(t) => t,
+        Err(_) => {
+            let msg = "Melde dich zuerst mit deinem Microsoft-Konto an.".to_string();
+            log_error(&app, &msg);
+            return Err(msg);
         }
-        mc_launcher_core::runtime::get_executable_path(&runtime_name,&runtime_root).ok_or_else(||format!("Die verwaltete Java-{java_major}-Laufzeit wurde installiert, aber ihre Startdatei fehlt."))?
-    }}};
-    let loader=match info.loader.to_ascii_lowercase().as_str(){"fabric"=>Some(LoaderSpec::Fabric{version:if info.loader_version.is_empty(){LoaderVersion::LatestStable}else{LoaderVersion::Exact(info.loader_version.clone())}}),"quilt"=>Some(LoaderSpec::Quilt{version:if info.loader_version.is_empty(){LoaderVersion::LatestStable}else{LoaderVersion::Exact(info.loader_version.clone())}}),"forge"=>Some(LoaderSpec::Forge{version:if info.loader_version.is_empty(){LoaderVersion::Latest}else{LoaderVersion::Exact(info.loader_version.clone())}}),"neoforge"=>Some(LoaderSpec::NeoForge{version:if info.loader_version.is_empty(){LoaderVersion::Latest}else{LoaderVersion::Exact(info.loader_version.clone())}}),_=>None};
-    let install=launcher.install(InstallRequest{minecraft_version:info.version.clone(),loader,java_executable:Some(java.clone()),java:mc_launcher_core::install::JavaInstallPolicy::Auto}).map_err(|e|format!("Minecraft konnte nicht vorbereitet werden: {e}"))?;
-    let version=launcher.load_version(&install.version_id).map_err(|e|e.to_string())?;
-    let mut command=launcher.build_launch_command_from_version(&version,LaunchOptions{account,java_executable:Some(java),game_directory:Some(mc_dir),launcher_name:"Modhaven".into(),launcher_version:"0.3".into(),..Default::default()}).map_err(|e|e.to_string())?;
+    };
+    let account_data = match msa::complete_refresh(client_id.trim(), None, &refresh) {
+        Ok(a) => { log_info(&app, format!("Microsoft-Anmeldung OK – Spieler: {}", a.name)); a }
+        Err(e) => {
+            let msg = format!("Microsoft-Anmeldung ist abgelaufen. Bitte melde dich erneut an. ({e})");
+            log_error(&app, &msg);
+            return Err(msg);
+        }
+    };
+    if !account_data.refresh_token.is_empty() {
+        if let Err(e) = auth_entry()?.set_password(&account_data.refresh_token) {
+            log_error(&app, format!("Token konnte nicht gespeichert werden: {e}"));
+            return Err(format!("Microsoft-Token konnte nicht im Windows-Schlüsselspeicher erneuert werden: {e}"));
+        }
+    }
+    let account = Account::Microsoft { username: account_data.name, uuid: account_data.id, access_token: account_data.access_token };
+
+    let mc_dir = base.join(".minecraft");
+    fs::create_dir_all(&mc_dir).map_err(|e| e.to_string())?;
+    apply_display_preferences(&mc_dir.join("options.txt"), &info.display_mode, info.window_width, info.window_height)?;
+
+    log_info(&app, format!("Minecraft Vanilla-Dateien werden vorbereitet (Version {}) …", info.version));
+    let launcher = Launcher::new(&mc_dir);
+    if let Err(e) = launcher.install(InstallRequest::vanilla(&info.version)) {
+        let msg = format!("Minecraft-Dateien konnten nicht vorbereitet werden: {e}");
+        log_error(&app, &msg);
+        return Err(msg);
+    }
+    log_info(&app, "Vanilla-Dateien OK");
+
+    let java_info = mc_launcher_core::runtime::get_version_runtime_information(&info.version, &mc_dir);
+    let java_major = java_info.as_ref().map(|v| v.java_major_version as u32).unwrap_or_else(|| required_java(&info.version));
+    log_info(&app, format!("Benötigte Java-Major-Version: {java_major}"));
+
+    let java = if !info.java_path.trim().is_empty() {
+        log_info(&app, format!("Verwende manuell gesetzte Java-Installation: {}", info.java_path));
+        let path = PathBuf::from(&info.java_path);
+        let (_, found_major) = inspect_java(&path).ok_or_else(|| {
+            let msg = format!("Die ausgewählte Java-Datei kann nicht gestartet werden: {}", info.java_path);
+            log_error(&app, &msg);
+            msg
+        })?;
+        if found_major < java_major {
+            let msg = format!("Diese Instanz benötigt Java {java_major} oder neuer. Die ausgewählte Installation ist Java {found_major}.");
+            log_error(&app, &msg);
+            return Err(msg);
+        }
+        path
+    } else {
+        match find_compatible_java(java_major) {
+            Ok(path) => {
+                log_info(&app, format!("System-Java gefunden: {}", path.display()));
+                path
+            }
+            Err(_) => {
+                log_info(&app, "Kein passendes System-Java gefunden – versuche Mojang-Runtime herunterzuladen …");
+                let runtime_name = match java_info.as_ref().map(|v| v.name.clone()) {
+                    Some(name) => {
+                        log_info(&app, format!("Runtime-Name aus Version-JSON: {name}"));
+                        name
+                    }
+                    None => {
+                        log_info(&app, format!("Keine Runtime in Version-JSON – suche Fallback für Java {java_major} …"));
+                        match resolve_mojang_runtime_name(java_major) {
+                            Ok(name) => {
+                                log_info(&app, format!("Fallback-Runtime gewählt: {name}"));
+                                name
+                            }
+                            Err(msg) => {
+                                log_error(&app, &msg);
+                                return Err(msg);
+                            }
+                        }
+                    }
+                };
+                log_info(&app, format!("Mojang-Runtime-Name: {runtime_name}"));
+                let runtime_root = app.path().app_data_dir().map_err(|e| e.to_string())?.join("runtimes");
+                log_info(&app, format!("Runtime-Zielordner: {}", runtime_root.display()));
+                let path = mc_launcher_core::runtime::get_executable_path(&runtime_name, &runtime_root);
+                if path.as_ref().is_none_or(|p| !p.is_file()) {
+                    log_info(&app, "Runtime fehlt – Download startet jetzt (kann einige Minuten dauern) …");
+                    if let Err(e) = mc_launcher_core::runtime::install_jvm_runtime(&runtime_name, &runtime_root, &mc_launcher_core::types::CallbackDict::default()) {
+                        let msg = format!("Java {java_major} wird benötigt. Die passende Java-Laufzeit konnte nicht heruntergeladen werden: {e}");
+                        log_error(&app, &msg);
+                        return Err(msg);
+                    }
+                    log_info(&app, "Runtime-Download abgeschlossen");
+                } else {
+                    log_info(&app, "Runtime war bereits vorhanden");
+                }
+                mc_launcher_core::runtime::get_executable_path(&runtime_name, &runtime_root).ok_or_else(|| {
+                    let msg = format!("Die verwaltete Java-{java_major}-Laufzeit wurde installiert, aber ihre Startdatei fehlt.");
+                    log_error(&app, &msg);
+                    msg
+                })?
+            }
+        }
+    };
+    log_info(&app, format!("Java-Executable: {}", java.display()));
+
+    let loader = match info.loader.to_ascii_lowercase().as_str() {
+        "fabric" => Some(LoaderSpec::Fabric { version: if info.loader_version.is_empty() { LoaderVersion::LatestStable } else { LoaderVersion::Exact(info.loader_version.clone()) } }),
+        "quilt" => Some(LoaderSpec::Quilt { version: if info.loader_version.is_empty() { LoaderVersion::LatestStable } else { LoaderVersion::Exact(info.loader_version.clone()) } }),
+        "forge" => Some(LoaderSpec::Forge { version: if info.loader_version.is_empty() { LoaderVersion::Latest } else { LoaderVersion::Exact(info.loader_version.clone()) } }),
+        "neoforge" => Some(LoaderSpec::NeoForge { version: if info.loader_version.is_empty() { LoaderVersion::Latest } else { LoaderVersion::Exact(info.loader_version.clone()) } }),
+        _ => None,
+    };
+    log_info(&app, format!("Loader: {:?} / Version: {}", info.loader, info.loader_version));
+
+    log_info(&app, "Modloader + restliche Dateien werden installiert …");
+    let install = match launcher.install(InstallRequest {
+        minecraft_version: info.version.clone(),
+        loader,
+        java_executable: Some(java.clone()),
+        java: mc_launcher_core::install::JavaInstallPolicy::Auto,
+    }) {
+        Ok(i) => { log_info(&app, format!("Install OK – version_id: {}", i.version_id)); i }
+        Err(e) => {
+            let msg = format!("Minecraft konnte nicht vorbereitet werden: {e}");
+            log_error(&app, &msg);
+            return Err(msg);
+        }
+    };
+
+    let version = match launcher.load_version(&install.version_id) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            log_error(&app, format!("Version laden fehlgeschlagen: {msg}"));
+            return Err(msg);
+        }
+    };
+    log_info(&app, "Version geladen – Launch-Befehl wird gebaut …");
+    let mut command = match launcher.build_launch_command_from_version(&version, LaunchOptions {
+        account,
+        java_executable: Some(java),
+        game_directory: Some(mc_dir),
+        launcher_name: "Modhaven".into(),
+        launcher_version: "0.3".into(),
+        ..Default::default()
+    }) {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = e.to_string();
+            log_error(&app, format!("Launch-Befehl bauen fehlgeschlagen: {msg}"));
+            return Err(msg);
+        }
+    };
     command.args.retain(|arg| !arg.starts_with("-Xms") && !arg.starts_with("-Xmx"));
     let system_memory = get_system_memory();
     let max_memory_mb = if info.auto_memory {
         info.author_memory_mb.unwrap_or(system_memory.recommended_mb).min(system_memory.safe_max_mb).max(1024)
     } else { info.max_memory_mb };
+    log_info(&app, format!("Speicher: -Xms{}M -Xmx{}M (auto_memory={})", info.min_memory_mb, max_memory_mb, info.auto_memory));
     command.args.insert(0, format!("-Xmx{}M", max_memory_mb));
     command.args.insert(0, format!("-Xms{}M", info.min_memory_mb));
     let mut launch_environment = command.env.into_iter().collect::<BTreeMap<_,_>>();
@@ -493,26 +749,88 @@ fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
     let mut pre_hooks = Vec::new();
     if !global_settings.pre_command.trim().is_empty() { pre_hooks.push(("Globaler Vor-Befehl", global_settings.pre_command.as_str())); }
     if !instance_settings.pre_command.trim().is_empty() { pre_hooks.push(("Instanz-Vor-Befehl", instance_settings.pre_command.as_str())); }
-    for (label, script) in pre_hooks { run_shell_hook(script, label, &command.working_dir, &launch_environment, None)?; }
+    for (label, script) in pre_hooks {
+        log_info(&app, format!("Führe {label} aus …"));
+        if let Err(e) = run_shell_hook(script, label, &command.working_dir, &launch_environment, None) {
+            log_error(&app, format!("{label} fehlgeschlagen: {e}"));
+            return Err(e);
+        }
+    }
+
+    // Java öffnet JARs nicht, wenn Pfade das Windows-Präfix \\?\ tragen.
+    let had_extended = command.working_dir.to_string_lossy().contains(r"\\?\")
+        || command.executable.to_string_lossy().contains(r"\\?\")
+        || command.args.iter().any(|arg| arg.contains(r"\\?\"));
+    if had_extended {
+        log_info(&app, "Entferne Windows-Pfadpräfix \\\\?\\ aus Java-Argumenten (sonst ClassNotFoundException)");
+        command.executable = strip_windows_extended_path(&command.executable);
+        command.working_dir = strip_windows_extended_path(&command.working_dir);
+        for arg in &mut command.args {
+            if arg.contains(r"\\?\") {
+                *arg = strip_windows_extended_prefix(arg);
+            }
+        }
+    }
 
     let wrapper = if instance_settings.wrapper_command.trim().is_empty() { &global_settings.wrapper_command } else { &instance_settings.wrapper_command };
     let wrapper_parts = parse_wrapper_command(wrapper)?;
     let mut process = if let Some((program, args)) = wrapper_parts.split_first() {
+        log_info(&app, format!("Wrapper aktiv: {program} {:?}", args));
         let mut wrapped = Command::new(program);
         wrapped.args(args).arg(&command.executable).args(&command.args);
         wrapped
     } else {
+        log_info(&app, format!("Starte direkt: {}", command.executable.display()));
         let mut direct = Command::new(&command.executable);
         direct.args(&command.args);
         direct
     };
-    process.current_dir(&command.working_dir).envs(&launch_environment);
+    process
+        .current_dir(&command.working_dir)
+        .envs(&launch_environment)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         process.creation_flags(0x08000000);
     }
-    let mut child=process.spawn().map_err(|e|format!("Minecraft konnte nicht gestartet werden: {e}"))?;
+    // Ausführlichen Startbefehl loggen (hilft bei schnellen Crashes)
+    log_info(&app, format!("Executable: {}", command.executable.display()));
+    log_info(&app, format!("Arbeitsverzeichnis: {}", command.working_dir.display()));
+    log_info(&app, format!("Java-Args (Auszug): {}", command.args.iter().take(12).cloned().collect::<Vec<_>>().join(" ")));
+
+    let mut child = match process.spawn() {
+        Ok(c) => {
+            log_info(&app, "Minecraft-Prozess erfolgreich gestartet – warte auf Ausgabe …");
+            c
+        }
+        Err(e) => {
+            let msg = format!("Minecraft konnte nicht gestartet werden: {e}");
+            log_error(&app, &msg);
+            return Err(msg);
+        }
+    };
+
+    // stdout/stderr in die Modhaven-Logdatei spiegeln
+    let app_for_stdout = app.clone();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().flatten() {
+                write_log(&app_for_stdout, "MC", &line);
+            }
+        });
+    }
+    let app_for_stderr = app.clone();
+    if let Some(stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().flatten() {
+                write_log(&app_for_stderr, "MC-ERR", &line);
+            }
+        });
+    }
+
     let hide_window = global_settings.hide_window_when_game_runs;
     if hide_window { if let Some(window)=app.get_webview_window("main") { let _=window.hide(); } }
     let started_at = Instant::now();
@@ -522,19 +840,25 @@ fn launch_instance_blocking(app:tauri::AppHandle,id:&str)->Result<(),String>{
     if !instance_settings.post_command.trim().is_empty() { post_hooks.push(("Instanz-Nach-Befehl".to_string(), instance_settings.post_command)); }
     if !global_settings.post_command.trim().is_empty() { post_hooks.push(("Globaler Nach-Befehl".to_string(), global_settings.post_command)); }
     let working_dir = command.working_dir;
-    let log_path = base.join("modhaven-hook-errors.log");
+    let hook_log_path = base.join("modhaven-hook-errors.log");
     std::thread::spawn(move || {
         let exit_code = child.wait().ok().and_then(|status| status.code()).unwrap_or(-1);
+        let elapsed = started_at.elapsed().as_secs();
+        if exit_code == 0 {
+            log_info(&app_for_monitor, format!("Minecraft beendet (Exit-Code 0, Laufzeit {elapsed}s)"));
+        } else {
+            log_error(&app_for_monitor, format!("Minecraft beendet mit Exit-Code {exit_code} (Laufzeit {elapsed}s) – siehe MC/MC-ERR Zeilen oben"));
+        }
         for (label, script) in post_hooks {
             if let Err(error) = run_shell_hook(&script, &label, &working_dir, &launch_environment, Some(exit_code)) {
-                if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(&hook_log_path) {
                     let _ = writeln!(log, "[{label}] {error}");
                 }
             }
         }
         if let Ok(bytes)=fs::read(&manifest_path) {
             if let Ok(mut info)=serde_json::from_slice::<InstanceInfo>(&bytes) {
-                info.play_time_seconds=info.play_time_seconds.saturating_add(started_at.elapsed().as_secs());
+                info.play_time_seconds=info.play_time_seconds.saturating_add(elapsed);
                 if let Ok(data)=serde_json::to_vec_pretty(&info) { let _=fs::write(&manifest_path,data); let _=app_for_monitor.emit("instance-playtime-updated",serde_json::json!({"instanceId":info.id,"playTimeSeconds":info.play_time_seconds})); }
             }
         }
@@ -1790,7 +2114,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance])
+        .invoke_handler(tauri::generate_handler![search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, get_log_path, read_log, clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
