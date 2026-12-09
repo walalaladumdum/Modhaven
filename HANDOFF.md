@@ -2,7 +2,7 @@
 
 Stand: 9. Dezember 2026
 
-Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen: Es gibt bereits **nicht committete Änderungen**, die erhalten bleiben müssen.
+Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen
 
 ## Projektziel
 
@@ -57,7 +57,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 ## Verifikation und bekannte offene Punkte
 
 - Für den Commit `9b03512` waren `pnpm build`, `cargo check` und `git diff --check` erfolgreich.
-- Die danach hinzugekommenen, uncommitteten Log-/Java-Änderungen wurden beim letzten Stand **nicht von uns neu gebaut oder manuell in der GUI getestet**. Erst nach Prüfung dieser Änderungen erneut `pnpm build` und `cargo check` ausführen.
+- Die danach hinzugekommenen, uncommitteten Log-/Java-Änderungen wurden beim letzten Stand **nicht von uns manuell in der GUI getestet**. Erst nach Prüfung dieser Änderungen erneut `pnpm build` und `cargo check` ausführen.
 - Der Release-Build hatte zuvor lange beim optimierten Rust-Build/Linken gedauert und wurde in einer früheren Sitzung abgebrochen. Nicht behaupten, dass eine aktuelle Release-EXE erstellt wurde, ohne Zeitstempel/Inhalt zu prüfen.
 - Fenstergröße und Vollbild über Minecrafts `options.txt`, das Wiederanzeigen des versteckten Tauri-Fensters und die Spielzeit sollten in einem echten Minecraft-Start noch praktisch geprüft werden.
 - Spielzeit wird erst nach Prozessende geschrieben. Wird Modhaven während der laufenden Sitzung beendet, kann die aktuelle Sitzung ungezählt bleiben. Bei Wrappern muss geprüft werden, ob die Laufzeit dem Minecraft-Prozess und nicht nur einem kurzlebigen Launcher-Prozess entspricht.
