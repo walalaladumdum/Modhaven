@@ -2,7 +2,7 @@
 
 Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks from Modrinth and CurseForge, then organizing them as separate game instances. It is built with Tauri 2, TypeScript, and Rust.
 
-> **Development status:** Modhaven is an early-stage project. Windows is the current build target. Microsoft sign-in and game launch are implemented, but Minecraft Services currently rejects the configured application registration until its client ID has been approved. See [Microsoft sign-in](#microsoft-sign-in).
+> **Development status:** Modhaven is an early-stage project. Windows is the current build target. Microsoft sign-in and game launch are implemented.
 
 ## Features
 
@@ -59,7 +59,6 @@ Build output is written under `src-tauri/target/` and is intentionally excluded 
 
 The launcher uses Microsoft's device-code sign-in flow, followed by Xbox Live, XSTS, and Minecraft Services authentication. Refresh tokens are stored in the operating system's credential store.
 
-Minecraft Services currently returns `403 Forbidden: Invalid app registration` for the client ID used during development. A Microsoft app registration must be approved for Minecraft Services before it can complete sign-in and launch Minecraft. The approval request is at [aka.ms/mce-reviewappid](https://aka.ms/mce-reviewappid); Minecraft's support article is [here](https://help.minecraft.net/hc/en-us/articles/16254801392141).
 
 Users must sign in with a Microsoft account that owns Minecraft: Java Edition. Modhaven does not bypass Microsoft authentication or Minecraft ownership checks.
 
