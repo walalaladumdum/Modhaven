@@ -2,7 +2,7 @@
 
 Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks from Modrinth and CurseForge, then organizing them as separate game instances. It is built with Tauri 2, TypeScript, and Rust.
 
-> **Development status:** Modhaven is an early-stage project. Windows is the current build target. Microsoft sign-in and game launch are implemented.
+> **Development status:** Modhaven is an early-stage project. Windows is the current build target (Linux compiles but has not been run; macOS is untested). Microsoft sign-in and game launch are implemented.
 
 ## Features
 
@@ -18,15 +18,26 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Optionally hide Modhaven while Minecraft is running; the window returns when the game closes.
 - Track total play time separately for each instance.
 - Configure global and per-instance pre-launch, post-exit, and wrapper commands, plus environment variables.
-- Detect system memory and automatically choose a conservative Minecraft allocation, with a manual override.
-- Use a pack author's `recommendedRam` value from CurseForge manifests or an explicitly stated RAM recommendation in the project description, subject to the system-memory limit.
+- Set the maximum memory per instance in GB. When a pack is installed, the pack author's `recommendedRam` value from CurseForge manifests or an explicitly stated RAM recommendation is applied (never lowering a higher value, limited by the system memory).
 - Import Modrinth `.mrpack` and CurseForge `.zip` packs, and export instances in either ecosystem's format.
 - Scan for and reconnect a shared instance folder after reinstalling the app or when using Windows/Linux dual boot. App settings, login tokens, and managed Java runtimes stay in the current operating system's own configuration/data folders.
 - Export and import Modhaven instance archives, including saves and configuration files.
-- Rename instances, change their icons, and move the instance storage location.
+- Rename instances and change their icons by clicking the name or icon; move the instance storage location.
+- Reorder instances by dragging the handle on a card and group them (group headings; drop onto another card or heading to move between groups).
+- Open the instance folder, export or delete an instance from its settings, which scroll.
+- Show per-instance size and pack statistics; delete instances including their data.
+- Import instances from other launchers (bulk import, icons, open folder).
 - Sign in with a Microsoft account, check the account connection, and launch Minecraft.
 - Upload a Java Edition skin with the Steve or Alex model, and equip or hide capes already owned by the account.
-- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources.
+- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Fehlende Mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name) and copies them into the instance.
+- Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
+- Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
+- Show an animated 3D skin preview with cape in the settings.
+- Run in the system tray, optionally keeping Modhaven running when the window is closed. Only one Modhaven instance runs at a time.
+- Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
+- Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
+- Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Daten` beside it.
+- Write a log (`modhaven.log`) with detailed start information and open its folder from the log page.
 
 Some provider features require API credentials configured by the user in **Settings**. CurseForge search and downloads require a CurseForge API key.
 
@@ -53,7 +64,15 @@ To create a release build for the current operating system:
 pnpm tauri build
 ```
 
-Build output is written under `src-tauri/target/` and is intentionally excluded from Git.
+This builds the per-user Windows installer (no administrator rights). To build everything for a release on Windows:
+
+```sh
+pnpm installers
+```
+
+The `release/` folder then contains `Modhaven-Setup-Benutzer.exe` (per user), `Modhaven-Setup-System.exe` (all users, asks for administrator rights) and `Modhaven-Portable.zip`.
+
+Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 
 ## Microsoft sign-in
 

@@ -40,3 +40,6 @@ src-tauri/target/
 *.njsproj
 *.sln
 *.sw?
+
+# Release-Pakete (pnpm installers)
+release/

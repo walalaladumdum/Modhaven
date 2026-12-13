@@ -109,18 +109,43 @@ impl Launcher {
                 }
                 LoaderSpec::Forge { version } => {
                     let loader_version = resolve_forge_loader_version(version)?;
-                    let installer_path = download_installer(
-                        &self.minecraft_dir,
-                        "forge",
-                        &loader_version,
-                        &crate::loader::forge::installer_url(&loader_version),
-                    )?;
-                    run_loader_installer(&InstallerInvocation {
-                        loader: LoaderKind::Forge,
-                        java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
-                        installer_path,
-                        minecraft_dir: self.minecraft_dir.clone(),
-                    })?;
+                    let done_id = crate::loader::forge::forge_installed_version_id(&loader_version)?;
+                    let marker = self
+                        .minecraft_dir
+                        .join("versions")
+                        .join(&done_id)
+                        .join(".modhaven-installed");
+                    if !(marker.is_file()
+                        && self
+                            .minecraft_dir
+                            .join("versions")
+                            .join(&done_id)
+                            .join(format!("{done_id}.json"))
+                            .is_file())
+                    {
+                        let installer_path = download_installer(
+                            &self.minecraft_dir,
+                            "forge",
+                            &loader_version,
+                            &crate::loader::forge::installer_url(&loader_version),
+                        )?;
+                        run_loader_installer(&InstallerInvocation {
+                            loader: LoaderKind::Forge,
+                            java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
+                            installer_path,
+                            minecraft_dir: self.minecraft_dir.clone(),
+                        })?;
+                        let _ = std::fs::write(&marker, b"ok");
+                    }
+                    {
+                        let natives_id = crate::loader::forge::forge_installed_version_id(&loader_version)?;
+                        let merged = self.load_version(&natives_id)?;
+                        crate::install::natives::extract_natives(
+                            &merged.libraries,
+                            &self.minecraft_dir,
+                            &natives_id,
+                        )?;
+                    }
                     return Ok(InstallResult {
                         version_id: crate::loader::forge::forge_installed_version_id(
                             &loader_version,
@@ -129,18 +154,43 @@ impl Launcher {
                 }
                 LoaderSpec::NeoForge { version } => {
                     let loader_version = resolve_neoforge_loader_version(version)?;
-                    let installer_path = download_installer(
-                        &self.minecraft_dir,
-                        "neoforge",
-                        &loader_version,
-                        &crate::loader::neoforge::installer_url(&loader_version),
-                    )?;
-                    run_loader_installer(&InstallerInvocation {
-                        loader: LoaderKind::NeoForge,
-                        java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
-                        installer_path,
-                        minecraft_dir: self.minecraft_dir.clone(),
-                    })?;
+                    let done_id = crate::loader::neoforge::neoforge_installed_version_id(&request.minecraft_version, &loader_version);
+                    let marker = self
+                        .minecraft_dir
+                        .join("versions")
+                        .join(&done_id)
+                        .join(".modhaven-installed");
+                    if !(marker.is_file()
+                        && self
+                            .minecraft_dir
+                            .join("versions")
+                            .join(&done_id)
+                            .join(format!("{done_id}.json"))
+                            .is_file())
+                    {
+                        let installer_path = download_installer(
+                            &self.minecraft_dir,
+                            "neoforge",
+                            &loader_version,
+                            &crate::loader::neoforge::installer_url(&loader_version),
+                        )?;
+                        run_loader_installer(&InstallerInvocation {
+                            loader: LoaderKind::NeoForge,
+                            java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
+                            installer_path,
+                            minecraft_dir: self.minecraft_dir.clone(),
+                        })?;
+                        let _ = std::fs::write(&marker, b"ok");
+                    }
+                    {
+                        let natives_id = crate::loader::neoforge::neoforge_installed_version_id(&request.minecraft_version, &loader_version);
+                        let merged = self.load_version(&natives_id)?;
+                        crate::install::natives::extract_natives(
+                            &merged.libraries,
+                            &self.minecraft_dir,
+                            &natives_id,
+                        )?;
+                    }
                     return Ok(InstallResult {
                         version_id: crate::loader::neoforge::neoforge_installed_version_id(
                             &request.minecraft_version,
@@ -192,8 +242,15 @@ impl Launcher {
         version_id: &str,
         reporter: &mut dyn ProgressReporter,
     ) -> Result<()> {
-        let version = fetch_vanilla_version(version_id)?;
-        write_version_json(&self.minecraft_dir, &version)?;
+        // Lokale Versionsdaten nutzen, wenn vorhanden (kein Netzwerk bei jedem Start).
+        let version = match self.load_version(version_id) {
+            Ok(v) if v.downloads.contains_key("client") && !v.libraries.is_empty() => v,
+            _ => {
+                let v = fetch_vanilla_version(version_id)?;
+                write_version_json(&self.minecraft_dir, &v)?;
+                v
+            }
+        };
         install_version_files(&version, &self.minecraft_dir, reporter)
     }
 }

@@ -85,12 +85,14 @@ pub enum LauncherError {
         version: String,
     },
     /// A Forge or NeoForge installer process failed.
-    #[error("{loader:?} installer failed with status {status:?}")]
+    #[error("{loader:?} installer failed with status {status:?}: {output}")]
     InstallerFailed {
         /// Loader family whose installer failed.
         loader: LoaderKind,
         /// Process exit status code, if available.
         status: Option<i32>,
+        /// Last lines of the installer output.
+        output: String,
     },
     /// Required metadata was missing from a version/profile document.
     #[error("missing field {field} in {context}")]

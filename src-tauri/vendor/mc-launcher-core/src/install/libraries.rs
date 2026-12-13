@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::{
     core::{
+        maven::MavenCoordinate,
         rules::{evaluate_rules, FeatureSet},
         version::{Library, LibraryArtifact},
     },
@@ -47,6 +48,23 @@ pub fn plan_library_downloads_for_platform(
                 if let Some(artifact) = downloads.classifiers.get(&classifier) {
                     tasks.push(download_task(library, artifact, minecraft_dir));
                 }
+            }
+        } else if library.natives.is_none() {
+            // Fabric/Quilt libraries only have `name` + `url` (Maven base URL)
+            // and no `downloads` block, so build the download from the coordinate.
+            if let Some(base) = &library.url {
+                let relative = MavenCoordinate::parse(&library.name)?.artifact_path();
+                let url = format!(
+                    "{}/{}",
+                    base.trim_end_matches('/'),
+                    relative.to_string_lossy().replace('\\', "/")
+                );
+                tasks.push(DownloadTask {
+                    checksum: Some(Checksum::RemoteSha1(format!("{url}.sha1"))),
+                    url,
+                    destination: minecraft_dir.join("libraries").join(&relative),
+                    label: library.name.clone(),
+                });
             }
         }
     }

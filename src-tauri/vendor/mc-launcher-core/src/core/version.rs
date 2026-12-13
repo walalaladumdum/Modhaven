@@ -218,6 +218,23 @@ impl VersionJson {
         self.assets = child.assets.clone().or(self.assets);
         self.asset_index = child.asset_index.clone().or(self.asset_index);
         self.downloads.extend(child.downloads.clone());
+        {
+            // Gleiche Bibliothek (ohne Version) aus Vanilla und Loader nur einmal
+            // behalten; die Loader-Version gewinnt.
+            let key = |name: &str| -> String {
+                let parts: Vec<&str> = name.split(':').collect();
+                let classifier = parts.get(3).copied().unwrap_or("");
+                format!(
+                    "{}:{}:{}",
+                    parts.first().copied().unwrap_or(""),
+                    parts.get(1).copied().unwrap_or(""),
+                    classifier
+                )
+            };
+            let child_keys: std::collections::HashSet<String> =
+                child.libraries.iter().map(|l| key(&l.name)).collect();
+            self.libraries.retain(|l| !child_keys.contains(&key(&l.name)));
+        }
         self.libraries.extend(child.libraries.clone());
         self.arguments.game.extend(child.arguments.game.clone());
         self.arguments.jvm.extend(child.arguments.jvm.clone());

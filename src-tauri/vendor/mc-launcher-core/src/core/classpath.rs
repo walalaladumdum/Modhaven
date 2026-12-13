@@ -69,6 +69,12 @@ pub fn classpath_entries_for_platform(
         );
     }
 
+    let mut seen = std::collections::HashSet::new();
+    let entries = entries
+        .into_iter()
+        .map(|p| p.components().collect::<PathBuf>())
+        .filter(|p| seen.insert(p.clone()))
+        .collect();
     Ok(entries)
 }
 

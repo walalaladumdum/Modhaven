@@ -37,6 +37,11 @@ pub enum SkipReason {
 /// Event emitted during install and download operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgressEvent {
+    /// A download plan with `total` tasks is about to run.
+    PlanStarted {
+        /// Number of tasks in the plan.
+        total: usize,
+    },
     /// A coarse install stage started.
     StageStarted {
         /// Stage that started.

@@ -70,7 +70,14 @@ pub fn evaluate_arguments(
 
 /// Replaces known Minecraft placeholders in a single argument string.
 pub fn replace_placeholders(raw: &str, context: &ArgumentContext<'_>) -> String {
-    let version_name = context.version.id.as_deref().unwrap_or_default();
+    // Wie der offizielle Launcher: Name der verwendeten Client-Jar (bei Forge
+    // der Vanilla-Name), damit -DignoreList=...,${version_name}.jar greift.
+    let version_name = context
+        .version
+        .jar
+        .as_deref()
+        .or(context.version.id.as_deref())
+        .unwrap_or_default();
     let assets_root = context.minecraft_dir.join("assets");
     let library_directory = context.minecraft_dir.join("libraries");
     let game_assets = assets_root.join("virtual").join("legacy");

@@ -72,16 +72,39 @@ pub fn installer_command_args(invocation: &InstallerInvocation) -> Vec<String> {
 /// Returns [`crate::LauncherError`] if the installer process cannot be started
 /// or exits with a non-zero status.
 pub fn run_loader_installer(invocation: &InstallerInvocation) -> Result<()> {
-    let status = Command::new(&invocation.java_executable)
-        .args(installer_command_args(invocation))
-        .status()?;
-
-    if status.success() {
-        Ok(())
-    } else {
-        Err(LauncherError::InstallerFailed {
-            loader: invocation.loader,
-            status: status.code(),
-        })
+    // Die Installer verlangen eine launcher_profiles.json im Zielordner.
+    let profiles = invocation.minecraft_dir.join("launcher_profiles.json");
+    if !profiles.is_file() {
+        fs::create_dir_all(&invocation.minecraft_dir)?;
+        fs::write(&profiles, br#"{"profiles":{},"settings":{},"version":3}"#)?;
     }
+    // javaw.exe hat keine Konsole und liefert keine Fehlermeldungen: java.exe bevorzugen.
+    let mut java = invocation.java_executable.clone();
+    if java.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("javaw.exe")) {
+        let console = java.with_file_name("java.exe");
+        if console.is_file() {
+            java = console;
+        }
+    }
+    let mut command = Command::new(&java);
+    command
+        .args(installer_command_args(invocation))
+        .current_dir(&invocation.minecraft_dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let combined = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let lines = combined.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
+    let tail = lines[lines.len().saturating_sub(12)..].join(" | ");
+    Err(LauncherError::InstallerFailed {
+        loader: invocation.loader,
+        status: output.status.code(),
+        output: tail,
+    })
 }

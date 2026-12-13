@@ -129,6 +129,9 @@ fn extract_native_jar(jar_path: &Path, destination: &Path, library: &Library) ->
             continue;
         }
 
+        if output.metadata().map(|m| m.len() == entry.size()).unwrap_or(false) {
+            continue;
+        }
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
