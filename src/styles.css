@@ -28,3 +28,28 @@
 .instance-move{display:flex;flex-direction:column;gap:3px}.instance-move button{width:22px;height:22px;padding:0;border:1px solid #37443a;border-radius:5px;background:#202821;color:#9ba89e;font-size:9px}.instance-move button:hover{color:#e4f5dd;border-color:#617762}.instance-group-title{margin:14px 0 0;font:600 12px 'Space Grotesk',sans-serif;letter-spacing:.8px;text-transform:uppercase;color:#9ba89e}.manage-buttons{margin-top:10px}.tray-option{display:flex;align-items:center;gap:8px;font-size:12px;color:#c4cec6}
 .instance-handle{flex:0 0 14px;align-self:stretch;display:grid;place-items:center;color:#6f7d72;font-size:15px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}.instance-handle:hover{color:#c4cec6}.instance-card.dragging{opacity:.45}.instance-card.drop-before{box-shadow:0 -3px 0 #a8e88b}.instance-card.drop-after{box-shadow:0 3px 0 #a8e88b}.instance-group-title.drop-group{color:#a8e88b;text-decoration:underline}
 .instances-list{user-select:none;-webkit-user-select:none}.instances-list img{-webkit-user-drag:none;user-drag:none}
+.library-links{display:flex;gap:8px;margin:14px 0 4px}.library-links .button{font-size:11px}
+.simple-heading #back-discover{align-self:flex-start;margin-left:auto}
+.view-switch{display:flex;gap:6px;margin:6px 0 10px}.view-switch .button{padding:6px 11px;font-size:10px}.view-switch .button.chosen{border-color:#617d55;color:#a8e88b}
+.instance-group-title{grid-column:1/-1}
+.instances-list.mode-tiles{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.mode-tiles .instance-card{flex-direction:column;align-items:stretch;position:relative;gap:10px}
+.mode-tiles .instance-handle{position:absolute;top:8px;right:8px;flex:none;align-self:auto;width:20px;height:20px}
+.mode-tiles .instance-art{flex:none;width:56px;height:56px}
+.mode-tiles .instance-path{display:none}
+.mode-tiles .instance-actions{margin-left:0;flex-wrap:wrap}
+.mode-tiles .instance-card.drop-before{box-shadow:-3px 0 0 #a8e88b}.mode-tiles .instance-card.drop-after{box-shadow:3px 0 0 #a8e88b}
+.mode-list .instance-card{min-height:0;padding:8px 14px}
+.mode-list .instance-art{flex:0 0 36px;height:36px;font-size:18px}
+.mode-list .instance-path{display:none}
+.instance-table-head{display:none}
+.instances-list.mode-table{gap:0}
+.mode-table .instance-table-head,.mode-table .instance-card{display:grid;grid-template-columns:18px 34px minmax(150px,1.6fr) minmax(190px,2fr) 120px 110px auto;align-items:center;gap:0 12px}
+.mode-table .instance-table-head{padding:6px 12px;color:#718075;font-size:9px;letter-spacing:.8px;text-transform:uppercase;border-bottom:1px solid #2c382f}
+.mode-table .instance-card{min-height:0;padding:7px 12px;border-radius:0;border-width:0 0 1px 0;background:transparent}
+.mode-table .instance-info{display:contents}
+.mode-table .instance-info h3{margin:0}
+.mode-table .instance-art{width:32px;height:32px;flex:none;font-size:16px}
+.mode-table .instance-path,.mode-table .instance-update{display:none}
+.mode-table .instance-playtime,.mode-table .instance-size{margin:0}
+.mode-table .launch-status{grid-column:3/-1}

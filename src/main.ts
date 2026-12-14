@@ -42,8 +42,6 @@ app.innerHTML = `
       <nav class="nav-list">
         <button class="nav-item active" data-page="Entdecken"><span class="nav-icon">⌕</span><span>Entdecken</span></button>
         <button class="nav-item" data-page="Meine Instanzen"><span class="nav-icon">▣</span><span>Meine Instanzen</span></button>
-        <button class="nav-item" data-page="Favoriten"><span class="nav-icon">♡</span><span>Favoriten</span></button>
-        <button class="nav-item" data-page="Vergleich"><span class="nav-icon">⇄</span><span>Vergleich</span></button>
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-page="Log"><span class="nav-icon">☰</span><span>Log</span></button>
@@ -75,6 +73,8 @@ const plain = (path: string) => path.replace(/^\\\\\?\\/, "");
 const mbToGb = (mb: number) => String(Math.round(mb / 1024 * 10) / 10);
 const gbToMb = (value: string) => Math.round(Number(String(value).replace(",", ".")) * 1024);
 const searchVersions: string[] = ["1.21.10", "1.21.8", "1.21.4", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.10.2", "1.8.9", "1.7.10"];
+type InstanceView = "tiles" | "list" | "table";
+let instanceViewMode: InstanceView = (() => { try { const v = localStorage.getItem("modhaven-instance-view"); return v === "tiles" || v === "list" || v === "table" ? v : "list"; } catch { return "list"; } })();
 const groupMap = () => stored<Record<string, string>>("modhaven.groups", {});
 const groupOf = (id: string) => groupMap()[id] || "";
 function setGroup(id: string, name: string) { const map = groupMap(); if (name.trim()) map[id] = name.trim(); else delete map[id]; save("modhaven.groups", map); }
@@ -99,7 +99,7 @@ function startInstanceDrag(event: PointerEvent, id: string) {
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".instance-card,.instance-group-title");
     if (!el || el === card) return;
     target = el;
-    if (el.classList.contains("instance-card")) { const r = el.getBoundingClientRect(); after = e.clientY > r.top + r.height / 2; el.classList.add(after ? "drop-after" : "drop-before"); }
+    if (el.classList.contains("instance-card")) { const r = el.getBoundingClientRect(); after = instanceViewMode === "tiles" ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2; el.classList.add(after ? "drop-after" : "drop-before"); }
     else el.classList.add("drop-group");
   };
   const up = () => {
@@ -195,7 +195,12 @@ function createSkinViewer(canvas:HTMLCanvasElement):SkinViewer{
   type Face={p:[V3,V3,V3];tex:"skin"|"cape";r:[number,number,number,number];shade:number};
   const ctx=canvas.getContext("2d");
   let skin:HTMLImageElement|null=null,cape:HTMLImageElement|null=null,slim=false,yaw=-0.6,dragging=false,lastX=0,running=false;
-  const load=(url:string)=>new Promise<HTMLImageElement|null>(resolve=>{if(!url){resolve(null);return;}const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>resolve(null);img.src=url;});
+  const load=(url:string)=>new Promise<HTMLImageElement|null>(resolve=>{
+    if(!url){resolve(null);return;}
+    const src=url.replace(/^http:\/\//i,"https://");
+    const attempt=(n:number)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>{if(n>=3)resolve(null);else window.setTimeout(()=>attempt(n+1),600*n);};img.src=src;};
+    attempt(1);
+  });
   const box=(tex:"skin"|"cape",u:number,v:number,w:number,h:number,d:number,min:V3,grow:number,swap:boolean):Face[]=>{
     const x0=min[0]-grow,y0=min[1]-grow,z0=min[2]-grow,x1=min[0]+w+grow,y1=min[1]+h+grow,z1=min[2]+d+grow;
     const front:[number,number,number,number]=[u+d,v+d,w,h],back:[number,number,number,number]=[u+2*d+w,v+d,w,h];
@@ -262,7 +267,11 @@ function createSkinViewer(canvas:HTMLCanvasElement):SkinViewer{
   const stop=()=>{dragging=false;canvas.style.cursor="grab";};
   canvas.addEventListener("pointerup",stop);canvas.addEventListener("pointercancel",stop);
   return {
-    setSkin:(url,isSlim)=>{slim=isSlim;void load(url).then(img=>{skin=img;start();});},
+    setSkin:(url,isSlim)=>{slim=isSlim;void load(url).then(img=>{
+      const empty=document.querySelector<HTMLElement>("#cosmetics-skin-empty");
+      if(img){skin=img;canvas.hidden=false;if(empty)empty.hidden=true;start();}
+      else if(!skin){canvas.hidden=true;if(empty){empty.hidden=false;empty.textContent="Das Skin-Bild konnte nicht geladen werden. Mit „Aktualisieren“ versuchst du es erneut.";}}
+    });},
     setSlim:isSlim=>{slim=isSlim;},
     setCape:url=>{void load(url).then(img=>{cape=img;})}
   };
@@ -424,26 +433,39 @@ function renderCards(list: Pack[], empty: string) {
 
 function render() {
   document.querySelector("#crumb")!.textContent = activePage;
+  document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.page === (activePage === "Favoriten" || activePage === "Vergleich" ? "Entdecken" : activePage)));
   if(activePage==="Einstellungen"){renderSettingsPage();return;}
   if(activePage==="Log"){void renderLogPage();return;}
   if (activePage === "Entdecken") {
     view.innerHTML = discoveryMarkup();
     document.querySelector<HTMLFormElement>("#search-form")!.addEventListener("submit", e => { e.preventDefault(); search(); });
     document.querySelector("#sort")!.addEventListener("change", sortResults);
+    document.querySelector(".results-heading")?.insertAdjacentHTML("beforebegin", `<div class="library-links"><button class="button secondary" data-open-page="Favoriten">♡ Favoriten (${favorites().length})</button><button class="button secondary" data-open-page="Vergleich">⇄ Vergleich (${compare().length})</button></div>`);
+    document.querySelectorAll<HTMLButtonElement>("[data-open-page]").forEach(b => b.addEventListener("click", () => { activePage = b.dataset.openPage as Page; render(); }));
     renderCards(sortList(packs), busy ? "Modpacks werden gesucht …" : "Noch keine Modpacks geladen");
     if (!packs.length && !busy) search();
     return;
   }
   const subtitle = activePage === "Favoriten" ? "Deine gespeicherten Modpacks an einem Ort." : activePage === "Vergleich" ? "Vergleiche deine Favoriten nach Quelle, Version und Beliebtheit." : "Alle deine installierten Modpack-Instanzen.";
-  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DEINE BIBLIOTHEK</div><h1>${esc(activePage)}</h1><p>${subtitle}</p></div></div><div class="results-heading"><div><h2>${activePage === "Meine Instanzen" ? "Deine Modpacks" : activePage === "Vergleich" ? "Dein Vergleich" : "Deine Favoriten"}</h2><span class="result-count">${activePage === "Meine Instanzen" ? instances().length : activePage === "Vergleich" ? compare().length : favorites().length} Einträge</span></div>${activePage === "Meine Instanzen" ? `<div class="instance-toolbar"><button class="button secondary" id="import-instance">Instanz importieren</button><button class="button secondary" id="import-launcher">Aus Launcher importieren</button><button class="button secondary" id="check-pack-updates">Modpack-Updates prüfen</button><button class="button primary" id="new-instance">＋ Eigenes Modpack</button></div>` : ""}</div><div class="pack-grid" id="pack-grid"></div>`;
+  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DEINE BIBLIOTHEK</div><h1>${esc(activePage)}</h1><p>${subtitle}</p></div></div><div class="results-heading"><div><h2>${activePage === "Meine Instanzen" ? "Deine Modpacks" : activePage === "Vergleich" ? "Dein Vergleich" : "Deine Favoriten"}</h2><span class="result-count">${activePage === "Meine Instanzen" ? instances().length : activePage === "Vergleich" ? compare().length : favorites().length} Einträge</span></div>${activePage === "Meine Instanzen" ? `<div class="instance-toolbar"><button class="button secondary" id="import-instance">Instanz importieren</button><button class="button secondary" id="import-launcher">Aus Launcher importieren</button><button class="button secondary" id="check-pack-updates">Modpack-Updates prüfen</button><button class="button secondary" id="find-mod" title="Eine Mod suchen, ihre Versionen ansehen und in eine neue Instanz installieren">Mod suchen</button><button class="button primary" id="new-instance">＋ Eigenes Modpack</button></div>` : ""}</div><div class="pack-grid" id="pack-grid"></div>`;
   if (activePage === "Meine Instanzen") {
     renderInstances();
+    document.querySelector(".results-heading")?.insertAdjacentHTML("afterend", `<div class="view-switch">${([["tiles", "▦ Kacheln"], ["list", "☰ Liste"], ["table", "▤ Tabelle"]] as [InstanceView, string][]).map(([mode, label]) => `<button class="button secondary ${instanceViewMode === mode ? "chosen" : ""}" data-view-mode="${mode}">${label}</button>`).join("")}</div>`);
+    document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach(b => b.addEventListener("click", () => {
+      instanceViewMode = b.dataset.viewMode as InstanceView;
+      try { localStorage.setItem("modhaven-instance-view", instanceViewMode); } catch { /* ignorieren */ }
+      document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach(x => x.classList.toggle("chosen", x === b));
+      renderInstances();
+    }));
     document.querySelector("#new-instance")!.addEventListener("click", createInstanceDialog);
+    document.querySelector("#find-mod")!.addEventListener("click", findModDialog);
     document.querySelector("#import-instance")!.addEventListener("click", importInstance);
     document.querySelector("#import-launcher")!.addEventListener("click", importFromLauncherDialog);
     document.querySelector("#check-pack-updates")!.addEventListener("click", checkPackUpdates);
     return;
   }
+  document.querySelector(".simple-heading")?.insertAdjacentHTML("beforeend", `<button class="button secondary" id="back-discover">← Zurück zur Suche</button>`);
+  document.querySelector("#back-discover")!.addEventListener("click", () => { activePage = "Entdecken"; render(); });
   const ids = activePage === "Favoriten" ? favorites() : compare();
   const selected = ids.map(id => packs.concat(stored<Pack[]>("modhaven.savedPacks", [])).find(p => key(p) === id)).filter((p): p is Pack => Boolean(p));
   if (activePage === "Vergleich" && selected.length > 0) {
@@ -532,7 +554,7 @@ function renderInstances() {
     return;
   }
   let lastGroup = "";
-  grid.innerHTML = `<div class="instances-list">${groupedList(list).map(i => {
+  grid.innerHTML = `<div class="instances-list mode-${instanceViewMode}">${instanceViewMode === "table" ? `<div class="instance-table-head"><span></span><span></span><span>Name</span><span>Details</span><span>Spielzeit</span><span>Größe</span><span></span></div>` : ""}${groupedList(list).map(i => {
     const group = groupOf(i.id);
     const heading = group && group !== lastGroup ? `<h3 class="instance-group-title" data-group-title="${esc(group)}">${esc(group)}</h3>` : "";
     lastGroup = group;
@@ -962,6 +984,90 @@ function showDetails(pack: Pack) {
   void loadPackStats(pack);
 }
 
+type ModCompat = { gameVersion: string; loaders: string[] };
+const loaderNames: Record<string,string> = { fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" };
+
+function findModDialog() {
+  showModal(`<div class="modal-head"><span class="modal-symbol">⌕</span><button class="icon-button" id="modal-close">×</button></div><h2>Mod suchen</h2><p>Suche eine Mod, sieh dir an, für welche Minecraft-Versionen und Loader es sie gibt, und installiere sie direkt in eine neue Instanz.</p>
+    <form class="mod-search" id="fm-form"><input class="text-field" id="fm-query" placeholder="Mod suchen … z. B. Create, Sodium, Xaero" autocomplete="off"><button class="button primary">Suchen</button></form>
+    <div class="mod-section-title">Ergebnisse <span id="fm-count"></span></div><div class="mod-list" id="fm-results"><div class="mod-empty">Gib einen Mod-Namen ein.</div></div>`);
+  modalHost.querySelector(".modal")!.classList.add("modal-wide");
+  modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
+  const input = modalHost.querySelector<HTMLInputElement>("#fm-query")!; input.focus();
+  let lastQuery = "", lastResults: Pack[] = [];
+  const showResults = (list: Pack[]) => {
+    const host = modalHost.querySelector<HTMLElement>("#fm-results"); if (!host) return;
+    modalHost.querySelector("#fm-count")!.textContent = String(list.length);
+    host.innerHTML = list.length ? list.map(mod => `<div class="mod-row"><div class="mod-avatar">${mod.icon ? `<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">` : "⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.source)} · ↓ ${fmt(mod.downloads)}${mod.description ? ` · ${esc(mod.description)}` : ""}</span></div><button class="button secondary fm-versions" data-id="${esc(key(mod))}" style="width:auto;padding:0 12px">Versionen</button></div>`).join("") : `<div class="mod-empty">Keine passenden Mods gefunden.</div>`;
+    host.querySelectorAll<HTMLButtonElement>(".fm-versions").forEach(button => button.addEventListener("click", () => {
+      const mod = list.find(item => key(item) === button.dataset.id); if (mod) void findModDetail(mod, () => { findModDialog(); input.value = lastQuery; });
+    }));
+  };
+  modalHost.querySelector<HTMLFormElement>("#fm-form")!.addEventListener("submit", async event => {
+    event.preventDefault();
+    const query = input.value.trim(); if (!query) return;
+    const host = modalHost.querySelector<HTMLElement>("#fm-results")!;
+    host.innerHTML = `<div class="mod-empty">Suche auf Modrinth und CurseForge …</div>`;
+    try {
+      lastQuery = query;
+      lastResults = await invoke<Pack[]>("search_mods", { query, version: "", loader: "", curseforgeKey: localStorage.getItem(keyName) || "" });
+      showResults(lastResults);
+    } catch (error) { host.innerHTML = `<div class="mod-empty">${esc(error || "Die Suche ist fehlgeschlagen.")}</div>`; }
+  });
+}
+
+async function findModDetail(mod: Pack, back: () => void) {
+  showModal(`<div class="modal-head"><span class="modal-source ${mod.source === "CurseForge" ? "orange" : "green"}">${esc(mod.source)}</span><button class="icon-button" id="modal-close">×</button></div><h2>${esc(mod.title)}</h2><p>${esc(mod.description || "")}</p><div class="mod-empty" id="fm-detail">Lade unterstützte Versionen …</div>`);
+  modalHost.querySelector(".modal")!.classList.add("modal-wide");
+  modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
+  const host = modalHost.querySelector<HTMLElement>("#fm-detail")!;
+  let compat: ModCompat[] = [];
+  try { compat = await invoke<ModCompat[]>("get_mod_compatibility", { project: mod, curseforgeKey: localStorage.getItem(keyName) || "" }); }
+  catch (error) { host.innerHTML = `${esc(error || "Versionen konnten nicht geladen werden.")}<div class="modal-actions"><button class="button secondary" id="fm-back">← Zurück zur Suche</button></div>`; host.querySelector("#fm-back")!.addEventListener("click", back); return; }
+  if (!modalHost.contains(host)) return;
+  const summary = compat.slice(0, 14).map(item => item.gameVersion).join(", ") + (compat.length > 14 ? " …" : "");
+  host.className = ""; host.innerHTML = `<div class="mod-section-title">Unterstützt ${compat.length} Minecraft-Version(en)</div><p style="margin:0 0 12px;color:#b7c3b9;font-size:11px;line-height:1.5">${esc(summary)}</p>
+    <table class="compat-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:14px"><tbody>${compat.slice(0, 40).map(item => `<tr style="border-bottom:1px solid #263129"><td style="padding:5px 6px;color:#e5ece5">${esc(item.gameVersion)}</td><td style="padding:5px 6px;color:#9aa89d">${item.loaders.map(l => esc(loaderNames[l] || l)).join(", ")}</td></tr>`).join("")}</tbody></table>
+    <div class="mod-section-title">In neue Instanz installieren</div>
+    <div class="form-columns"><label><span class="field-label">Minecraft-Version</span><select class="text-field" id="fm-version">${compat.map(item => `<option value="${esc(item.gameVersion)}">${esc(item.gameVersion)}</option>`).join("")}</select></label><label><span class="field-label">Modloader</span><select class="text-field" id="fm-loader"></select></label></div>
+    <label class="field-label" for="fm-name">Name der Instanz</label><input class="text-field" id="fm-name" maxlength="48">
+    <div class="modal-actions split"><button class="button secondary" id="fm-back">← Zurück zur Suche</button><button class="button primary" id="fm-create">Instanz erstellen und installieren</button></div>`;
+  host.querySelector("#fm-back")!.addEventListener("click", back);
+  const versionSelect = host.querySelector<HTMLSelectElement>("#fm-version")!;
+  const loaderSelect = host.querySelector<HTMLSelectElement>("#fm-loader")!;
+  const nameInput = host.querySelector<HTMLInputElement>("#fm-name")!;
+  let nameTouched = false;
+  nameInput.addEventListener("input", () => { nameTouched = true; });
+  const refresh = () => {
+    const entry = compat.find(item => item.gameVersion === versionSelect.value);
+    loaderSelect.innerHTML = (entry?.loaders || []).map(l => `<option value="${esc(l)}">${esc(loaderNames[l] || l)}</option>`).join("");
+    if (!nameTouched) nameInput.value = `${mod.title} ${versionSelect.value}`.slice(0, 48);
+  };
+  versionSelect.addEventListener("change", refresh); refresh();
+  host.querySelector<HTMLButtonElement>("#fm-create")!.addEventListener("click", async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const name = nameInput.value.trim(), version = versionSelect.value, loader = loaderSelect.value;
+    if (!name || !version || !loader) { toast("Bitte Name, Version und Loader wählen."); return; }
+    button.disabled = true; button.textContent = "Erstelle Instanz …";
+    let created: Instance;
+    try {
+      const releases = await invoke<{version:string;recommended:boolean}[]>("get_loader_versions", { minecraftVersion: version, loader });
+      const loaderVersion = (releases.find(r => r.recommended) || releases[0])?.version || "";
+      if (!loaderVersion) throw new Error(`Für ${loaderNames[loader] || loader} gibt es keine Loader-Version für ${version}.`);
+      created = await invoke<Instance>("create_instance", { name, version, loader, loaderVersion });
+      save(instanceName, [...instances(), created]); prepareInstance(created);
+    } catch (error) { button.disabled = false; button.textContent = "Instanz erstellen und installieren"; toast(`Instanz konnte nicht erstellt werden: ${error}`); return; }
+    button.textContent = "Installiere Mod …";
+    try {
+      await installOne(created, mod, "mod");
+      const added: string[] = [], failed: string[] = [];
+      await installDependencies(created, mod, 0, added, failed);
+      closeModal(); render();
+      toast(`„${name}“ wurde erstellt und ${mod.title} installiert${added.length ? ` – mit ${added.length} benötigter Mod(s): ${added.join(", ")}` : ""}.${failed.length ? ` Nicht installierbar: ${failed.join(", ")}.` : ""}`);
+    } catch (error) { closeModal(); render(); toast(`„${name}“ wurde erstellt, aber die Mod konnte nicht installiert werden: ${error}`); }
+  });
+}
+
 function createInstanceDialog() {
   showModal(`<div class="modal-head"><span class="modal-symbol">✳</span><button class="icon-button" id="modal-close">×</button></div><h2>Eigenes Modpack erstellen</h2><p>Erstelle eine leere Minecraft-Instanz und stelle dein Pack anschließend aus passenden Mods zusammen.</p>
     <label class="field-label" for="instance-name">Name</label><input class="text-field" id="instance-name" placeholder="z. B. Meine Create-Welt" maxlength="48">
@@ -1018,12 +1124,13 @@ async function manageMods(instance: Instance) {
   showModal(`<div class="modal-head"><span class="modal-source green">${esc(instance.version)} · ${esc(instance.loader)} ${esc(instance.loaderVersion || "")}</span><button class="icon-button" id="modal-close">×</button></div><h2>Inhalte verwalten</h2><p>${esc(instance.name)} · Inhalte werden passend zu Minecraft ${esc(instance.version)} gesucht. Das Ausschalten einer Mod kann abhängige Mods oder Pack-Funktionen beeinträchtigen.</p>
     <div class="content-tabs">${Object.entries(labels).map(([id,label])=>`<button class="button secondary content-tab ${id===activeKind?"chosen":""}" data-kind="${id}">${label}</button>`).join("")}</div>
     <div class="mod-tools"><button class="button secondary" id="mods-rename" title="Erkennt Mods mit Nummernnamen und benennt sie um">Dateinamen korrigieren</button></div>
-    <form class="mod-search" id="mod-search-form"><input class="text-field" id="mod-query" placeholder="${labels[activeKind]} suchen …"><button class="button primary">Suchen</button></form>
-    <div class="mod-columns"><section><div class="mod-section-title">In deiner Instanz <span id="installed-count"></span></div><div class="mod-list" id="installed-mods"></div></section><section><div class="mod-section-title">Suchergebnisse <span id="mod-result-count"></span></div><div class="mod-list" id="mod-results"><div class="mod-empty">Suche nach einem Mod, den du hinzufügen möchtest.</div></div></section></div>`);
+    <div class="mod-search"><input class="text-field" id="mod-query" placeholder="${labels[activeKind]} durchsuchen …"><button class="button primary" id="mods-add" type="button">＋ ${labels[activeKind]} hinzufügen</button></div>
+    <div class="mod-section-title">In deiner Instanz <span id="installed-count"></span></div><div class="mod-list" id="installed-mods"></div>`);
   modalHost.querySelector(".modal")!.classList.add("modal-wide");
   modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
-  modalHost.querySelector<HTMLFormElement>("#mod-search-form")!.addEventListener("submit", event => { event.preventDefault(); searchMods(instance, modalHost.querySelector<HTMLInputElement>("#mod-query")!.value.trim(), activeKind); });
-  modalHost.querySelectorAll<HTMLButtonElement>(".content-tab").forEach(tab => tab.addEventListener("click", () => { activeKind=tab.dataset.kind!; modalHost.querySelectorAll(".content-tab").forEach(t=>t.classList.toggle("chosen",t===tab)); const input=modalHost.querySelector<HTMLInputElement>("#mod-query")!; input.placeholder=`${labels[activeKind]} suchen …`; renderInstalledMods(instance, activeKind); }));
+  modalHost.querySelector<HTMLInputElement>("#mod-query")!.addEventListener("input", () => renderInstalledMods(instance, activeKind));
+  modalHost.querySelector<HTMLButtonElement>("#mods-add")!.addEventListener("click", () => addContent(instance, activeKind));
+  modalHost.querySelectorAll<HTMLButtonElement>(".content-tab").forEach(tab => tab.addEventListener("click", () => { activeKind=tab.dataset.kind!; modalHost.querySelectorAll(".content-tab").forEach(t=>t.classList.toggle("chosen",t===tab)); const input=modalHost.querySelector<HTMLInputElement>("#mod-query")!; input.value=""; input.placeholder=`${labels[activeKind]} durchsuchen …`; modalHost.querySelector("#mods-add")!.textContent=`＋ ${labels[activeKind]} hinzufügen`; renderInstalledMods(instance, activeKind); }));
   modalHost.querySelector<HTMLButtonElement>("#mods-rename")!.addEventListener("click",async event=>{
     const button=event.currentTarget as HTMLButtonElement;button.disabled=true;button.textContent="Erkenne …";
     try{
@@ -1040,9 +1147,10 @@ async function manageMods(instance: Instance) {
 
 function renderInstalledMods(instance: Instance, kind = "mod") {
   const host = modalHost.querySelector<HTMLElement>("#installed-mods"); if (!host) return;
-  const content = instance.mods.filter(item => (item.kind || "mod") === kind);
+  const filterText = (modalHost.querySelector<HTMLInputElement>("#mod-query")?.value || "").trim().toLowerCase();
+  const content = instance.mods.filter(item => (item.kind || "mod") === kind && (!filterText || `${item.title} ${item.fileName}`.toLowerCase().includes(filterText)));
   modalHost.querySelector("#installed-count")!.textContent = String(content.length);
-  host.innerHTML = content.length ? content.map(mod => {const canChange=Boolean(mod.id&&(mod.source==="Modrinth"||mod.source==="CurseForge"));const enabled=mod.enabled!==false;return `<div class="mod-row installed-mod ${enabled?"":"mod-disabled"}"><div class="mod-avatar">${mod.icon?`<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">`:"⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.versionLabel || "Version unbekannt")} · ${esc(mod.fileName)}${enabled?"":" · Ausgeschaltet"}</span></div>${kind==="mod"?`<button class="button secondary toggle-mod" data-file="${esc(mod.fileName)}">${enabled?"Ausschalten":"Einschalten"}</button>`:""}${canChange?`<button class="button secondary change-version" data-file="${esc(mod.fileName)}">Version</button>`:""}<button class="icon-button remove-mod" data-file="${esc(mod.fileName)}" title="Entfernen">×</button></div>`;}).join("") : `<div class="mod-empty">Noch keine ${kind === "mod" ? "Mods" : kind === "shader" ? "Shader" : "Ressourcenpakete"} hinzugefügt.</div>`;
+  host.innerHTML = content.length ? content.map(mod => {const canChange=Boolean(mod.id&&(mod.source==="Modrinth"||mod.source==="CurseForge"));const enabled=mod.enabled!==false;return `<div class="mod-row installed-mod ${enabled?"":"mod-disabled"}"><div class="mod-avatar">${mod.icon?`<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">`:"⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.versionLabel || "Version unbekannt")} · ${esc(mod.fileName)}${enabled?"":" · Ausgeschaltet"}</span></div>${kind==="mod"?`<button class="button secondary toggle-mod" data-file="${esc(mod.fileName)}">${enabled?"Ausschalten":"Einschalten"}</button>`:""}${canChange?`<button class="button secondary change-version" data-file="${esc(mod.fileName)}">Version</button>`:""}<button class="icon-button remove-mod" data-file="${esc(mod.fileName)}" title="Entfernen">×</button></div>`;}).join("") : `<div class="mod-empty">${filterText ? "Nichts Passendes unter den installierten Inhalten." : `Noch keine ${kind === "mod" ? "Mods" : kind === "shader" ? "Shader" : "Ressourcenpakete"} hinzugefügt.`}</div>`;
   const missing=content.filter(mod=>Boolean(mod.id&&(mod.source==="Modrinth"||mod.source==="CurseForge"))&&!mod.icon&&!mod.iconChecked);
   if(missing.length)void Promise.all(missing.map(async mod=>{try{mod.icon=await invoke<string>("get_project_icon",{source:mod.source,projectId:mod.id,curseforgeKey:localStorage.getItem(keyName)||""});}catch{}mod.iconChecked=true;})).then(()=>{save(instanceName,instances().map(item=>item.id===instance.id?instance:item));renderInstalledMods(instance,kind);});
   host.querySelectorAll<HTMLButtonElement>(".change-version").forEach(button=>button.addEventListener("click",()=>{const item=content.find(m=>m.fileName===button.dataset.file);if(item)changeContentVersion(instance,item,kind);}));
@@ -1062,28 +1170,92 @@ function renderInstalledMods(instance: Instance, kind = "mod") {
   }));
 }
 
+function addContent(instance: Instance, startKind = "mod") {
+  let activeKind = startKind;
+  const labels: Record<string,string> = {mod:"Mods",resourcepack:"Ressourcenpakete",shader:"Shader"};
+  showModal(`<div class="modal-head"><span class="modal-source green">${esc(instance.version)} · ${esc(instance.loader)} ${esc(instance.loaderVersion || "")}</span><button class="icon-button" id="modal-close">×</button></div><h2>Hinzufügen</h2><p>${esc(instance.name)} · Es werden nur Inhalte gezeigt, die zu Minecraft ${esc(instance.version)} passen. Pflicht-Mods, die ein Mod braucht, werden automatisch mitinstalliert.</p>
+    <div class="content-tabs">${Object.entries(labels).map(([id,label])=>`<button class="button secondary content-tab ${id===activeKind?"chosen":""}" data-kind="${id}">${label}</button>`).join("")}</div>
+    <form class="mod-search" id="mod-search-form"><input class="text-field" id="mod-query" placeholder="${labels[activeKind]} suchen …"><button class="button primary">Suchen</button></form>
+    <div class="mod-section-title"><span id="mod-list-title">Empfohlen</span> <span id="mod-result-count"></span></div><div class="mod-list" id="mod-results"></div>
+    <div class="modal-actions split"><button class="button secondary" id="add-back">← Zurück zu den Inhalten</button></div>`);
+  modalHost.querySelector(".modal")!.classList.add("modal-wide");
+  modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
+  modalHost.querySelector("#add-back")!.addEventListener("click", () => { void manageMods(instance); });
+  const input = modalHost.querySelector<HTMLInputElement>("#mod-query")!;
+  modalHost.querySelector<HTMLFormElement>("#mod-search-form")!.addEventListener("submit", event => { event.preventDefault(); void searchMods(instance, input.value.trim(), activeKind); });
+  modalHost.querySelectorAll<HTMLButtonElement>(".content-tab").forEach(tab => tab.addEventListener("click", () => {
+    activeKind = tab.dataset.kind!;
+    modalHost.querySelectorAll(".content-tab").forEach(t => t.classList.toggle("chosen", t === tab));
+    input.value = ""; input.placeholder = `${labels[activeKind]} suchen …`;
+    void showSuggestions(instance, activeKind);
+  }));
+  void showSuggestions(instance, activeKind);
+}
+
+function isInstalled(instance: Instance, mod: Pack) {
+  const title = mod.title.trim().toLowerCase();
+  return instance.mods.some(item => (item.source === mod.source && item.id === mod.id) || (title && item.title.trim().toLowerCase() === title));
+}
+
+async function showSuggestions(instance: Instance, kind: string) {
+  const host = modalHost.querySelector<HTMLElement>("#mod-results"); if (!host) return;
+  const title = modalHost.querySelector("#mod-list-title"); if (title) title.textContent = "Empfohlen";
+  modalHost.querySelector("#mod-result-count")!.textContent = "";
+  if (kind !== "mod") { host.innerHTML = `<div class="mod-empty">Suche nach ${kind === "shader" ? "Shadern" : "Ressourcenpaketen"}, die du hinzufügen möchtest.</div>`; return; }
+  host.innerHTML = `<div class="mod-empty">Suche passende Empfehlungen …</div>`;
+  try {
+    const list = await invoke<Pack[]>("suggest_mods", { version: instance.version, loader: instance.loader.toLowerCase() });
+    if (!modalHost.contains(host)) return;
+    const addable = list.filter(mod => !isInstalled(instance, mod));
+    renderAddable(instance, addable, kind, host, instance.loader.toLowerCase() === "vanilla" ? "Für Vanilla-Instanzen gibt es keine Mod-Empfehlungen." : "Keine weiteren Empfehlungen – suche oben nach einem Mod.");
+  } catch (error) { host.innerHTML = `<div class="mod-empty">Empfehlungen konnten nicht geladen werden. Du kannst trotzdem oben suchen.</div>`; }
+}
+
+function renderAddable(instance: Instance, addable: Pack[], kind: string, host: HTMLElement, emptyText: string) {
+  modalHost.querySelector("#mod-result-count")!.textContent = String(addable.length);
+  host.innerHTML = addable.length ? addable.map(mod => `<div class="mod-row"><div class="mod-avatar">${mod.icon ? `<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">` : "⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.source)} · ↓ ${fmt(mod.downloads)}${mod.description ? ` · ${esc(mod.description)}` : ""}</span></div><button class="button secondary add-mod" data-id="${esc(key(mod))}">＋</button></div>`).join("") : `<div class="mod-empty">${esc(emptyText)}</div>`;
+  host.querySelectorAll<HTMLButtonElement>(".add-mod").forEach(button => button.addEventListener("click", () => {
+    const mod = addable.find(item => key(item) === button.dataset.id); if (mod) void addMod(instance, mod, button, kind);
+  }));
+}
+
 async function searchMods(instance: Instance, query: string, kind = "mod") {
   const host = modalHost.querySelector<HTMLElement>("#mod-results"); if (!host) return;
-  if (!query) { host.innerHTML = `<div class="mod-empty">Gib einen Mod-Namen ein.</div>`; return; }
+  if (!query) { void showSuggestions(instance, kind); return; }
+  const title = modalHost.querySelector("#mod-list-title"); if (title) title.textContent = "Suchergebnisse";
   host.innerHTML = `<div class="mod-empty">Suche auf Modrinth und CurseForge …</div>`;
   try {
     const results = await invoke<Pack[]>(kind === "mod" ? "search_mods" : "search_assets", kind === "mod" ? { query, version: instance.version, loader: instance.loader.toLowerCase(), curseforgeKey: localStorage.getItem(keyName) || "" } : { query, version: instance.version, assetType: kind, curseforgeKey: localStorage.getItem(keyName) || "" });
-    const installed = new Set(instance.mods.map(mod => `${mod.source}:${mod.id}`));
-    const addable = results.filter(mod => !installed.has(key(mod)));
-    modalHost.querySelector("#mod-result-count")!.textContent = String(addable.length);
-    host.innerHTML = addable.length ? addable.map(mod => `<div class="mod-row"><div class="mod-avatar">${mod.icon ? `<img src="${esc(mod.icon)}" alt="" onerror="this.style.display='none'">` : "⬡"}</div><div class="mod-row-info"><strong>${esc(mod.title)}</strong><span>${esc(mod.source)} · ↓ ${fmt(mod.downloads)}${mod.version ? ` · ${esc(mod.version)}` : ""}</span></div><button class="button secondary add-mod" data-id="${esc(key(mod))}">＋</button></div>`).join("") : `<div class="mod-empty">Keine neuen passenden Mods gefunden.</div>`;
-    host.querySelectorAll<HTMLButtonElement>(".add-mod").forEach(button => button.addEventListener("click", () => {
-      const mod = addable.find(item => key(item) === button.dataset.id); if (mod) addMod(instance, mod, button, kind);
-    }));
-  } catch (error) { host.innerHTML = `<div class="mod-empty">${esc(error || "Die Mod-Suche ist fehlgeschlagen.")}</div>`; }
+    if (!modalHost.contains(host)) return;
+    renderAddable(instance, results.filter(mod => !isInstalled(instance, mod)), kind, host, "Keine neuen passenden Treffer gefunden.");
+  } catch (error) { host.innerHTML = `<div class="mod-empty">${esc(error || "Die Suche ist fehlgeschlagen.")}</div>`; }
+}
+
+async function installOne(instance: Instance, mod: Pack, kind: string) {
+  const installed = await invoke<InstalledMod>("install_mod", { instanceId: instance.id, modProject: mod, version: instance.version, loader: instance.loader.toLowerCase(), curseforgeKey: localStorage.getItem(keyName) || "", kind, fileVersionId:"", versionLabel:"", replaceFile:"" });
+  instance.mods.unshift(installed); save(instanceName, instances().map(item => item.id === instance.id ? instance : item));
+}
+
+async function installDependencies(instance: Instance, mod: Pack, depth: number, added: string[], failed: string[]) {
+  if (depth > 3) return;
+  let dependencies: Pack[] = [];
+  try { dependencies = await invoke<Pack[]>("get_required_dependencies", { source: mod.source, projectId: mod.id, version: instance.version, loader: instance.loader.toLowerCase(), curseforgeKey: localStorage.getItem(keyName) || "" }); } catch { return; }
+  for (const dependency of dependencies) {
+    if (isInstalled(instance, dependency)) continue;
+    try { await installOne(instance, dependency, "mod"); added.push(dependency.title); await installDependencies(instance, dependency, depth + 1, added, failed); }
+    catch { failed.push(dependency.title); }
+  }
 }
 
 async function addMod(instance: Instance, mod: Pack, button: HTMLButtonElement, kind = "mod") {
   button.disabled = true; button.textContent = "…";
   try {
-    const installed = await invoke<InstalledMod>("install_mod", { instanceId: instance.id, modProject: mod, version: instance.version, loader: instance.loader.toLowerCase(), curseforgeKey: localStorage.getItem(keyName) || "", kind, fileVersionId:"", versionLabel:"", replaceFile:"" });
-    instance.mods.unshift(installed); save(instanceName, instances().map(item => item.id === instance.id ? instance : item));
-    renderInstalledMods(instance, kind); button.closest(".mod-row")?.remove(); toast(`${mod.title} wurde hinzugefügt.`);
+    await installOne(instance, mod, kind);
+    const added: string[] = [], failed: string[] = [];
+    if (kind === "mod") await installDependencies(instance, mod, 0, added, failed);
+    button.closest(".mod-row")?.remove();
+    const counter = modalHost.querySelector("#mod-result-count"); if (counter) counter.textContent = String(modalHost.querySelectorAll("#mod-results .mod-row").length);
+    toast(`${mod.title} wurde hinzugefügt${added.length ? ` – mit ${added.length} benötigter Mod(s): ${added.join(", ")}` : ""}.${failed.length ? ` Nicht installierbar: ${failed.join(", ")} – bitte manuell hinzufügen.` : ""}`);
   } catch (error) { button.disabled = false; button.textContent = "＋"; toast(String(error || "Mod konnte nicht installiert werden.")); }
 }
 
@@ -1150,3 +1322,4 @@ const openCurseForgeLink=async()=>{
 };
 void listen("curseforge-link",()=>void openCurseForgeLink());
 void openCurseForgeLink();
+void invoke("frontend_ready").catch(()=>{});

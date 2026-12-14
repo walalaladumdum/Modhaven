@@ -404,11 +404,17 @@ async fn get_curseforge_pack(addon_id: String, curseforge_key: String) -> Result
     })
 }
 
-static CLOSE_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static CLOSE_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(debug_assertions));
+static FRONTEND_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn frontend_ready() {
+    FRONTEND_READY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 #[tauri::command]
 fn set_close_to_tray(enabled: bool) {
-    CLOSE_TO_TRAY.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    CLOSE_TO_TRAY.store(enabled && !cfg!(debug_assertions), std::sync::atomic::Ordering::Relaxed);
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -3150,6 +3156,166 @@ async fn curseforge_mod_file(client: &reqwest::Client, id: &str, version: &str, 
     Err("CurseForge stellt für diese Version keinen Download-Link bereit. Die Datei kann entfernt oder für Drittanbieter-Launcher gesperrt sein; Modhaven umgeht solche Sperren nicht.".into())
 }
 
+const SUGGESTED_MODS: &[&str] = &["fabric-api", "sodium", "lithium", "iris", "modmenu", "ferrite-core", "modernfix", "immediatelyfast", "entityculling", "embeddium", "jei", "emi", "mouse-tweaks", "appleskin", "jade", "xaeros-minimap", "xaeros-world-map"];
+
+fn modrinth_project_pack(project: &Value, version: &str, loader: &str) -> Pack {
+    let slug = text(project, "slug");
+    Pack {
+        source: "Modrinth".into(),
+        id: text(project, "id"),
+        slug: slug.clone(),
+        title: text(project, "title"),
+        description: text(project, "description"),
+        icon: text(project, "icon_url"),
+        url: format!("https://modrinth.com/mod/{slug}"),
+        downloads: number(project, "downloads"),
+        version: version.into(),
+        loader: loader.into(),
+        score: number(project, "followers"),
+    }
+}
+
+fn curseforge_mod_pack(item: &Value) -> Pack {
+    let logo = item.get("logo").unwrap_or(&Value::Null);
+    let slug = text(item, "slug");
+    let site = item.get("links").map(|l| text(l, "websiteUrl")).unwrap_or_default();
+    Pack {
+        source: "CurseForge".into(),
+        id: item.get("id").map(Value::to_string).unwrap_or_default(),
+        slug: slug.clone(),
+        title: text(item, "name"),
+        description: text(item, "summary"),
+        icon: text(logo, "url"),
+        url: if site.is_empty() { format!("https://www.curseforge.com/minecraft/mc-mods/{slug}") } else { site },
+        downloads: number(item, "downloadCount"),
+        version: String::new(),
+        loader: String::new(),
+        score: number(item, "downloadCount"),
+    }
+}
+
+/// Bekannte, nützliche Mods, die zu Minecraft-Version und Loader der Instanz passen.
+#[tauri::command]
+async fn suggest_mods(version: String, loader: String) -> Result<Vec<Pack>, String> {
+    let loader = loader.to_lowercase();
+    if !matches!(loader.as_str(), "fabric" | "quilt" | "forge" | "neoforge") { return Ok(Vec::new()); }
+    let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (suggestions)").timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let ids = serde_json::json!(SUGGESTED_MODS).to_string();
+    let projects: Value = client.get("https://api.modrinth.com/v2/projects").query(&[("ids", ids)]).send().await
+        .map_err(|e| format!("Modrinth: {e}"))?.error_for_status().map_err(|e| format!("Modrinth: {e}"))?.json().await.map_err(|e| e.to_string())?;
+    let projects: Vec<Value> = projects.as_array().cloned().unwrap_or_default();
+    let checks = projects.iter().map(|project| {
+        let client = client.clone();
+        let id = text(project, "id");
+        let params = vec![("game_versions", serde_json::json!([version]).to_string()), ("loaders", serde_json::json!([loader]).to_string())];
+        async move {
+            match client.get(format!("https://api.modrinth.com/v2/project/{id}/version")).query(&params).send().await {
+                Ok(response) if response.status().is_success() => response.json::<Value>().await.ok().and_then(|v| v.as_array().map(|a| !a.is_empty())).unwrap_or(false),
+                _ => false,
+            }
+        }
+    }).collect::<Vec<_>>();
+    let fits = futures_util::future::join_all(checks).await;
+    let mut result: Vec<(usize, Pack)> = projects.iter().zip(fits).filter(|(_, ok)| *ok)
+        .map(|(project, _)| (SUGGESTED_MODS.iter().position(|slug| *slug == text(project, "slug")).unwrap_or(usize::MAX), modrinth_project_pack(project, &version, &loader)))
+        .collect();
+    result.sort_by_key(|(index, _)| *index);
+    Ok(result.into_iter().map(|(_, pack)| pack).collect())
+}
+
+/// Pflicht-Abhängigkeiten der Mod-Version, die für diese Instanz installiert würde.
+#[tauri::command]
+async fn get_required_dependencies(source: String, project_id: String, version: String, loader: String, curseforge_key: String) -> Result<Vec<Pack>, String> {
+    let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (dependencies)").timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let loader = loader.to_lowercase();
+    let mut result = Vec::<Pack>::new();
+    if source == "Modrinth" {
+        let mut params = Vec::<(String, String)>::new();
+        if !version.is_empty() { params.push(("game_versions".into(), serde_json::json!([version]).to_string())); }
+        if !loader.is_empty() { params.push(("loaders".into(), serde_json::json!([loader]).to_string())); }
+        let versions: Value = client.get(format!("https://api.modrinth.com/v2/project/{project_id}/version")).query(&params).send().await
+            .map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+        let record = versions.as_array().and_then(|list| list.iter().find(|r| r.get("files").and_then(Value::as_array).map(|files| files.iter().any(|f| text(f, "filename").to_lowercase().ends_with(".jar"))).unwrap_or(false)));
+        let Some(record) = record else { return Ok(result); };
+        let mut seen = HashSet::<String>::new();
+        for dependency in record.get("dependencies").and_then(Value::as_array).into_iter().flatten() {
+            if text(dependency, "dependency_type") != "required" { continue; }
+            let id = text(dependency, "project_id");
+            if id.is_empty() || id == project_id || !seen.insert(id.clone()) { continue; }
+            let Ok(response) = client.get(format!("https://api.modrinth.com/v2/project/{id}")).send().await else { continue; };
+            if !response.status().is_success() { continue; }
+            if let Ok(project) = response.json::<Value>().await { result.push(modrinth_project_pack(&project, &version, &loader)); }
+        }
+    } else if source == "CurseForge" {
+        if curseforge_key.trim().is_empty() { return Ok(result); }
+        let mut request = client.get(format!("https://api.curseforge.com/v1/mods/{project_id}/files?pageSize=50")).header("x-api-key", curseforge_key.trim());
+        if !version.is_empty() { request = request.query(&[("gameVersion", version.as_str())]); }
+        let loader_id = match loader.as_str() { "forge" => Some("1"), "fabric" => Some("4"), "quilt" => Some("5"), "neoforge" => Some("6"), _ => None };
+        if let Some(loader_id) = loader_id { request = request.query(&[("modLoaderType", loader_id)]); }
+        let response: Value = request.send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+        let file = response.get("data").and_then(Value::as_array).and_then(|files| files.iter().find(|f| text(f, "fileName").to_lowercase().ends_with(".jar")));
+        let Some(file) = file else { return Ok(result); };
+        let mut seen = HashSet::<String>::new();
+        for dependency in file.get("dependencies").and_then(Value::as_array).into_iter().flatten() {
+            if dependency.get("relationType").and_then(Value::as_u64) != Some(3) { continue; }
+            let id = dependency.get("modId").map(Value::to_string).unwrap_or_default();
+            if id.is_empty() || id == project_id || !seen.insert(id.clone()) { continue; }
+            let Ok(response) = client.get(format!("https://api.curseforge.com/v1/mods/{id}")).header("x-api-key", curseforge_key.trim()).send().await else { continue; };
+            if !response.status().is_success() { continue; }
+            if let Ok(body) = response.json::<Value>().await {
+                if let Some(item) = body.get("data") { result.push(curseforge_mod_pack(item)); }
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModCompat { game_version: String, loaders: Vec<String> }
+
+fn release_version_key(version: &str) -> Option<Vec<u32>> {
+    let parts: Vec<&str> = version.split('.').collect();
+    if !(parts.len() == 2 || parts.len() == 3) { return None; }
+    parts.iter().map(|p| p.parse::<u32>().ok()).collect()
+}
+
+/// Welche Minecraft-Versionen und Loader unterstützt eine Mod?
+#[tauri::command]
+async fn get_mod_compatibility(project: Pack, curseforge_key: String) -> Result<Vec<ModCompat>, String> {
+    let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (compatibility)").timeout(std::time::Duration::from_secs(25)).build().map_err(|e| e.to_string())?;
+    let mut table = BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    let wanted = ["fabric", "quilt", "forge", "neoforge"];
+    if project.source == "Modrinth" {
+        let data: Value = client.get(format!("https://api.modrinth.com/v2/project/{}/version", project.id)).send().await
+            .map_err(|e| format!("Modrinth: {e}"))?.error_for_status().map_err(|e| format!("Modrinth: {e}"))?.json().await.map_err(|e| e.to_string())?;
+        for record in data.as_array().into_iter().flatten() {
+            let has_jar = record.get("files").and_then(Value::as_array).map(|files| files.iter().any(|f| text(f, "filename").to_lowercase().ends_with(".jar"))).unwrap_or(false);
+            if !has_jar { continue; }
+            let loaders: Vec<String> = record.get("loaders").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|l| wanted.contains(l)).map(str::to_string).collect();
+            if loaders.is_empty() { continue; }
+            for game in record.get("game_versions").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                if release_version_key(game).is_none() { continue; }
+                table.entry(game.to_string()).or_default().extend(loaders.iter().cloned());
+            }
+        }
+    } else {
+        if curseforge_key.trim().is_empty() { return Err("Verbinde CurseForge, um die Versionen dieser Mod abzurufen.".into()); }
+        let data: Value = client.get(format!("https://api.curseforge.com/v1/mods/{}", project.id)).header("x-api-key", curseforge_key.trim()).send().await
+            .map_err(|e| format!("CurseForge: {e}"))?.error_for_status().map_err(|e| format!("CurseForge: {e}"))?.json().await.map_err(|e| e.to_string())?;
+        for index in data.get("data").and_then(|d| d.get("latestFilesIndexes")).and_then(Value::as_array).into_iter().flatten() {
+            let game = text(index, "gameVersion");
+            if release_version_key(&game).is_none() { continue; }
+            let loader = match index.get("modLoader").and_then(Value::as_u64) { Some(1) => "forge", Some(4) => "fabric", Some(5) => "quilt", Some(6) => "neoforge", _ => continue };
+            table.entry(game).or_default().insert(loader.to_string());
+        }
+    }
+    let mut result: Vec<ModCompat> = table.into_iter().map(|(game_version, loaders)| ModCompat { game_version, loaders: loaders.into_iter().collect() }).collect();
+    result.sort_by(|a, b| release_version_key(&b.game_version).cmp(&release_version_key(&a.game_version)));
+    if result.is_empty() { return Err("Für diese Mod wurden keine unterstützten Versionen gefunden.".into()); }
+    Ok(result)
+}
+
 #[tauri::command]
 async fn install_mod(app: tauri::AppHandle, instance_id: String, mod_project: Pack, version: String, loader: String, curseforge_key: String, kind: String, file_version_id: String, version_label: String, replace_file: String) -> Result<InstalledMod, String> {
     if instance_id.trim().is_empty() { return Err("Ungültige Instanz.".into()); }
@@ -3539,12 +3705,20 @@ fn remove_mod(app: tauri::AppHandle, instance_id: String, file_name: String, kin
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if std::env::var_os("MODHAVEN_RESTART").is_some() {
+        // Neustart nach hängender Oberfläche: kurz warten, bis der alte Prozess beendet ist.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
     if let Some(dir) = portable_dir() {
         let webview = dir.join("webview");
         let _ = fs::create_dir_all(&webview);
         unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &webview); }
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Nur im Release-Build: Neustarts im Entwicklungsmodus sollen nicht an einen alten, versteckten Prozess gehen.
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| { show_main_window(app); }));
+    builder
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started | tauri::webview::PageLoadEvent::Finished) {
                 let host = payload.url().host_str().unwrap_or_default();
@@ -3569,7 +3743,6 @@ pub fn run() {
                 }
             }
         })
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| { show_main_window(app); }))
         .plugin(tauri_plugin_deep_link::init())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -3589,6 +3762,33 @@ pub fn run() {
                     let _ = obtain_login(&handle, None);
                 }
             });
+            {
+                let ready_app = app.handle().clone();
+                match tauri::webview_version() {
+                    Ok(version) => log_info(&ready_app, format!("WebView2-Version: {version}")),
+                    Err(error) => log_info(&ready_app, format!("WebView2 nicht gefunden oder nicht nutzbar: {error}")),
+                }
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    if FRONTEND_READY.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                    log_info(&ready_app, "Die Oberfläche hat sich nach 10 Sekunden nicht gemeldet – sie wird neu geladen.");
+                    if let Some(window) = ready_app.get_webview_window("main") { let _ = window.eval("window.location.reload()"); }
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    if FRONTEND_READY.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                    if std::env::var_os("MODHAVEN_RESTART").is_some() {
+                        log_info(&ready_app, "Die Oberfläche startet auch nach einem Neustart nicht (WebView2 prüfen).");
+                        return;
+                    }
+                    log_info(&ready_app, "Die Oberfläche reagiert nicht – Modhaven startet sich einmal neu.");
+                    if let Ok(exe) = std::env::current_exe() {
+                        let spawned = std::process::Command::new(exe)
+                            .args(std::env::args_os().skip(1))
+                            .env("MODHAVEN_RESTART", "1")
+                            .spawn();
+                        if spawned.is_ok() { ready_app.exit(0); }
+                    }
+                });
+            }
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let link_handle = app.handle().clone();
@@ -3622,7 +3822,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, take_pending_link, get_curseforge_pack, read_log, clear_log])
+        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, take_pending_link, get_curseforge_pack, frontend_ready, read_log, clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
