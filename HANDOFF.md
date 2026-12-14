@@ -1,6 +1,6 @@
 # Modhaven – Übergabe für eine andere KI
 
-Stand: 13. Dezember 2026
+Stand: 14. Dezember 2026
 
 Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen
 
@@ -54,10 +54,19 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - **Einstellungen:** `modhaven-settings.json` im App-Konfigurationsordner (`storageRoot`, `javaFolder`, `launch`); die früheren Dateien `storage-root.txt`, `java-folder.txt`, `launch-settings.json` werden beim Start übernommen und gelöscht. `microsoft-profile.json` bleibt getrennt.
 - **Verteilung:** Nur NSIS-Installer. Benutzer-Installer (Standard, ohne Admin) und System-Installer (`src-tauri/tauri.system.conf.json`), gebaut mit `pnpm installers` (`scripts/build-installers.mjs`). Portabler Modus: `portable.txt` neben der exe, Daten in `Modhaven-Daten` (auch WebView-Daten über `WEBVIEW2_USER_DATA_FOLDER`). Eine GitHub-Actions-Automatik für Windows/Linux-Pakete wurde besprochen, aber noch nicht gebaut.
 
+### Seit dem 13. Dezember ergänzt (Commit `325e12a`)
+
+- **Menü „Hinzufügen“:** `manageMods` zeigt nur installierte Inhalte; das Suchfeld filtert sie live. `addContent` ist ein eigenes Menü mit Tabs (Mods/Ressourcenpakete/Shader), Suche und – bei Mods – Empfehlungen (`suggest_mods`, feste Modrinth-Slug-Liste `SUGGESTED_MODS`, gefiltert nach Version und Loader über die Modrinth-Versions-API; Vanilla hat keine Empfehlungen).
+- **Abhängigkeiten:** `get_required_dependencies` (Modrinth `dependency_type == required`, CurseForge `relationType == 3`); `installDependencies` im Frontend installiert rekursiv bis Tiefe 3 und überspringt vorhandene Mods (Abgleich über Quelle+ID oder Titel). Nicht installierbare Abhängigkeiten stehen in der Meldung.
+- **Mod suchen:** Knopf auf „Meine Instanzen“ (`findModDialog`, `findModDetail`); `get_mod_compatibility` liefert unterstützte Release-Versionen und Loader (Modrinth: alle Versionen, CurseForge: `latestFilesIndexes`, braucht API-Key); legt die Instanz mit empfohlener Loader-Version an und installiert Mod plus Abhängigkeiten.
+- **Oberfläche:** Instanzen als Kacheln/Liste/Tabelle (`instanceViewMode`, localStorage `modhaven-instance-view`); Favoriten und Vergleich nicht mehr in der Seitenleiste, sondern als Knöpfe in „Entdecken“; Skin-Vorschau lädt Mojang-Texturen über https (CSP erlaubt nur https für Bilder).
+- **Start:** Fenster-Hintergrund `#111713`; `FRONTEND_READY`/`frontend_ready` und ein Watchdog in `setup` (Log der WebView2-Version, nach 10 s Neuladen, nach weiteren 10 s einmaliger Selbstneustart mit Umgebungsvariable `MODHAVEN_RESTART`, kein Neustart-Loop). Im Debug-Build ist Single-Instance aus und Schließen-in-die-Ablage standardmäßig aus. Ursache des leeren Fensters laut Nutzer: WebView2 startet ab und zu nicht.
+
 ## Git- und Arbeitsbaumstatus
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
-- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen (siehe oben) wurde vom Nutzer lokal getestet (alle bisher probierten Modpacks starteten) und soll in einem gemeinsamen Commit auf `master` landen. Claude hatte für diesen Push keinen GitHub-Zugriff; der Nutzer committet und pusht selbst.
+- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember (siehe oben) in `325e12a`. Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
+- Zurückgestellt: Kommandozeilen-Argumente (`--launch`, `--import` …), GitHub-Actions-Releases, PKGBUILD.
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).
 

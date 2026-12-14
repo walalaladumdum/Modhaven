@@ -10,7 +10,9 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - View project details and provider pages inside the app; filter by Minecraft version and loader.
 - Save favorites and compare modpacks.
 - Install supported modpacks as separate Minecraft instances, or create a custom instance.
-- Add, update, and remove compatible mods, resource packs, and shaders.
+- Add, update, and remove compatible mods, resource packs, and shaders. A separate "Add" menu suggests well-known mods (Sodium, JEI, Mouse Tweaks, …) that fit the instance's Minecraft version and loader; the search field in the content dialog only filters what is already installed.
+- Required dependencies of a mod are installed automatically (Modrinth `required`, CurseForge relation type 3).
+- Search a mod, see which Minecraft versions and loaders it supports, and install it into a new instance ("Mod suchen" on the instances page).
 - Enable or disable individual mods without deleting their files.
 - Check for newer versions of installed modpacks; updates are not applied automatically.
 - Configure Java and memory separately for each instance.
@@ -33,6 +35,8 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
 - Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
 - Show an animated 3D skin preview with cape in the settings.
+- Show instances as tiles, a list or a table. Favorites and comparison are reached from the search page instead of the sidebar.
+- Recover from a WebView2 that fails to start: the window is reloaded after 10 s and Modhaven restarts itself once if the interface still does not respond.
 - Run in the system tray, optionally keeping Modhaven running when the window is closed. Only one Modhaven instance runs at a time.
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
 - Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
