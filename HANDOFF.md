@@ -1,6 +1,6 @@
 # Modhaven – Übergabe für eine andere KI
 
-Stand: 14. Dezember 2026
+Stand: 16. Dezember 2026
 
 Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen
 
@@ -52,7 +52,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - **Oberfläche:** animierte 3D-Skin-Vorschau mit Cape (reines Canvas), Instanzen per Griff ziehen und gruppieren (Gruppen und Reihenfolge nur im localStorage), Instanz-Einstellungen scrollbar mit Abschnitt „Instanz verwalten“, Versionsfilter der Suche mit 15 festen Versionen, Log-Ordner öffnen (`open_log_folder`), Pfadanzeigen ohne `\\?\`.
 - **Tray und Links:** Tray-Symbol, optionales „Beim Schließen in die Systemablage“ (Standard an, `localStorage`-Schlüssel `modhaven-close-to-tray`), Single-Instance, `curseforge://install?addonId=…&fileId=…` (Deep-Link-Plugin, Installationsdialog für das Pack).
 - **Einstellungen:** `modhaven-settings.json` im App-Konfigurationsordner (`storageRoot`, `javaFolder`, `launch`); die früheren Dateien `storage-root.txt`, `java-folder.txt`, `launch-settings.json` werden beim Start übernommen und gelöscht. `microsoft-profile.json` bleibt getrennt.
-- **Verteilung:** Nur NSIS-Installer. Benutzer-Installer (Standard, ohne Admin) und System-Installer (`src-tauri/tauri.system.conf.json`), gebaut mit `pnpm installers` (`scripts/build-installers.mjs`). Portabler Modus: `portable.txt` neben der exe, Daten in `Modhaven-Daten` (auch WebView-Daten über `WEBVIEW2_USER_DATA_FOLDER`). Eine GitHub-Actions-Automatik für Windows/Linux-Pakete wurde besprochen, aber noch nicht gebaut.
+- **Verteilung:** Nur NSIS-Installer. Benutzer-Installer `Modhaven-Setup-User.exe` (Standard, ohne Admin) und System-Installer `Modhaven-Setup-System.exe` (`src-tauri/tauri.system.conf.json`), gebaut mit `pnpm installers` (`scripts/build-installers.mjs`). Portabler Modus: `portable.txt` neben der exe, Daten in `Modhaven-Daten` (auch WebView-Daten über `WEBVIEW2_USER_DATA_FOLDER`). Eine GitHub-Actions-Automatik für Windows/Linux-Pakete wurde besprochen, aber noch nicht gebaut.
 
 ### Seit dem 13. Dezember ergänzt (Commit `325e12a`)
 
@@ -62,11 +62,22 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - **Oberfläche:** Instanzen als Kacheln/Liste/Tabelle (`instanceViewMode`, localStorage `modhaven-instance-view`); Favoriten und Vergleich nicht mehr in der Seitenleiste, sondern als Knöpfe in „Entdecken“; Skin-Vorschau lädt Mojang-Texturen über https (CSP erlaubt nur https für Bilder).
 - **Start:** Fenster-Hintergrund `#111713`; `FRONTEND_READY`/`frontend_ready` und ein Watchdog in `setup` (Log der WebView2-Version, nach 10 s Neuladen, nach weiteren 10 s einmaliger Selbstneustart mit Umgebungsvariable `MODHAVEN_RESTART`, kein Neustart-Loop). Im Debug-Build ist Single-Instance aus und Schließen-in-die-Ablage standardmäßig aus. Ursache des leeren Fensters laut Nutzer: WebView2 startet ab und zu nicht.
 
+### Seit dem 14. Dezember ergänzt (Skripte 39–53)
+
+- **Kommandozeile:** `-h/--help`, `-V/--version`, `-l/--launch NAME`, `-w/--show NAME`, `-I/--import DATEI|curseforge://`, `-d/--dir ORDNER` (`parse_cli`, `CLI_DIR` überschreibt `portable_dir()`, überspringt Single-Instance). Ausgabe über `print_console` (Windows: AttachConsole + WriteConsoleW). Läuft Modhaven schon, leitet der Single-Instance-Callback die Argumente weiter (`PENDING_CLI`, `take_cli_actions`, Event `cli-action`). Instanz-Desktop-Verknüpfung (`create_instance_shortcut`: Windows .lnk per PowerShell, Linux .desktop). Windows-GUI-Programme zeigen die Konsolenausgabe nur nach `start /wait`.
+- **Beenden:** `stop_instance(instance_id, force)`; sanft = `taskkill /T` bzw. `kill -TERM`, nach 15 s bietet die Oberfläche „Erzwingen“ (`/F` bzw. `-KILL`). PIDs in `instance_pids()`.
+- **Java-Argumente:** global (`LaunchSettings.java_args`) und pro Instanz (`InstanceInfo.java_args`), nach `-Xms/-Xmx`; eigene `-Xms/-Xmx` werden ignoriert (`split_arguments`).
+- **Themes:** Farben in `styles.css` als `hsl(calc(H + var(--hue-shift)) calc(S% * var(--sat)) L%)`; Themes per `:root[data-theme=…]`, gespeichert in localStorage `modhaven-theme`, `index.html` setzt es vor dem ersten Zeichnen.
+- **Optionen abgleichen:** optional pro Instanz (`sync_options`) und global nach Kategorien (controls, graphics, sound, language, servers); Master `<shared>/synced-options.json` und `synced-servers.dat`; getrennt nach alt (<1.13) und modern. Ablauf: `sync_options_before_launch` / `sync_options_after_exit`.
+- **Discord Rich Presence:** Crate `discord-rich-presence`, `DISCORD_APP_ID` in `lib.rs`, Standard aus (Settings-Schlüssel `discordRpc`).
+- **Sprachen (Deutsch/Englisch):** `src/i18n.ts` übersetzt zur Laufzeit per DOM-Overlay (MutationObserver); deutscher Quelltext bleibt im Code, Wörterbuch `src/i18n-en.ts` (Schlüssel deutsch mit `{}`-Platzhaltern, Werte englisch mit `{0}`, `{1}`). Sprache: localStorage `modhaven-language` (auto/de/en), auto = Systemsprache. Dialogtitel über `tr()`. Backend-Texte (Fehler, Status) kommen als Strings und werden im Frontend übersetzt; `UI_LANG`/`ui_german()` nur für `--help`, Discord-Text und Tray (`set_tray_language`). Der Log bleibt deutsch. Neue Texte: Eintrag in `i18n-en.ts` ergänzen, sonst bleibt der Text deutsch. NSIS-Installer: Deutsch + Englisch.
+- **Icon:** neues App-Icon (isometrischer Grasblock, eigene Zeichnung) in `src-tauri/icons`; Seitenleisten-Logo als Inline-SVG. Installer-Dateiname: `Modhaven-Setup-User.exe`.
+
 ## Git- und Arbeitsbaumstatus
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
-- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember (siehe oben) in `325e12a`. Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
-- Zurückgestellt: Kommandozeilen-Argumente (`--launch`, `--import` …), GitHub-Actions-Releases, PKGBUILD.
+- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 (siehe oben) im nächsten Commit; diese hat der Nutzer nur teilweise getestet (Windows-Verhalten von Stoppen, Discord, Abgleich und Verknüpfung ungeprüft). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
+- Zurückgestellt: GitHub-Actions-Releases (Windows + Linux deb/rpm/AppImage), PKGBUILD, Konsolen-Wrapper `modhaven.com`, helles Theme.
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).
 

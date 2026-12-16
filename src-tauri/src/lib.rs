@@ -31,6 +31,7 @@ struct LaunchSettings {
     wrapper_command: String,
     environment_variables: BTreeMap<String, String>,
     hide_window_when_game_runs: bool,
+    java_args: String,
 }
 
 #[derive(Serialize)]
@@ -120,6 +121,10 @@ struct InstanceInfo {
     post_command: String,
     #[serde(default)]
     wrapper_command: String,
+    #[serde(default)]
+    java_args: String,
+    #[serde(default)]
+    sync_options: bool,
     #[serde(default)]
     environment_variables: BTreeMap<String, String>,
     #[serde(default = "default_display_mode")]
@@ -243,8 +248,12 @@ fn default_content_kind() -> String { "mod".into() }
 
 fn auth_entry() -> Result<keyring::Entry, String> { keyring::Entry::new("Modhaven", "microsoft-refresh-token").map_err(|e| e.to_string()) }
 
+/// Mit --dir gewählter Datenordner (hat Vorrang vor dem portablen Modus).
+static CLI_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 /// Portabler Modus: Datei "portable.txt" neben der exe -> alle Daten in "Modhaven-Daten" daneben.
 fn portable_dir() -> Option<PathBuf> {
+    if let Some(dir) = CLI_DIR.get() { return Some(dir.clone()); }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     if dir.join("portable.txt").is_file() { Some(dir.join("Modhaven-Daten")) } else { None }
@@ -417,6 +426,196 @@ fn set_close_to_tray(enabled: bool) {
     CLOSE_TO_TRAY.store(enabled && !cfg!(debug_assertions), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Oberflächensprache für Texte, die das Backend selbst erzeugt (0 = unbekannt, 1 = Deutsch, 2 = Englisch).
+static UI_LANG: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn system_is_german() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" { fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32; }
+        let mut buffer = [0u16; 85];
+        let length = unsafe { GetUserDefaultLocaleName(buffer.as_mut_ptr(), 85) };
+        return length > 1 && String::from_utf16_lossy(&buffer[..(length as usize - 1)]).to_lowercase().starts_with("de");
+    }
+    #[cfg(not(windows))]
+    {
+        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(value) = std::env::var(key) { if !value.is_empty() { return value.to_lowercase().starts_with("de"); } }
+        }
+        false
+    }
+}
+
+fn ui_german() -> bool {
+    match UI_LANG.load(std::sync::atomic::Ordering::Relaxed) { 1 => true, 2 => false, _ => system_is_german() }
+}
+
+struct TrayItems(tauri::menu::MenuItem<tauri::Wry>, tauri::menu::MenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn set_tray_language(items: tauri::State<'_, TrayItems>, lang: String) {
+    UI_LANG.store(if lang == "de" { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+    let (show, quit) = if lang == "de" { ("Modhaven öffnen", "Beenden") } else { ("Open Modhaven", "Quit") };
+    let _ = items.0.set_text(show);
+    let _ = items.1.set_text(quit);
+}
+
+const CLI_HELP: &str = "Modhaven - Minecraft-Launcher
+
+Verwendung: modhaven [Optionen] [Modpack-Datei]
+
+  -h, --help          Diese Hilfe anzeigen
+  -V, --version       Version anzeigen
+  -l, --launch NAME   Instanz (Name oder ID) direkt starten
+  -w, --show NAME     Modhaven öffnen und die Instanz anzeigen
+  -I, --import DATEI  Modpack (.mrpack oder .zip) oder curseforge://-Link importieren
+  -d, --dir ORDNER    Eigenen Datenordner verwenden (getrennt von der normalen Installation)
+
+Läuft Modhaven schon, wird der Befehl an das laufende Fenster weitergegeben.
+Beispiel: modhaven --launch \"Meine Create-Welt\"
+";
+
+const CLI_HELP_EN: &str = "Modhaven - Minecraft launcher
+
+Usage: modhaven [options] [modpack file]
+
+  -h, --help          Show this help
+  -V, --version       Show the version
+  -l, --launch NAME   Launch an instance (name or ID) directly
+  -w, --show NAME     Open Modhaven and show the instance
+  -I, --import FILE   Import a modpack (.mrpack or .zip) or curseforge:// link
+  -d, --dir FOLDER    Use a separate data folder (independent of the normal installation)
+
+If Modhaven is already running, the command is passed on to the running window.
+Example: modhaven --launch \"My Create world\"
+";
+
+fn cli_help() -> &'static str { if ui_german() { CLI_HELP } else { CLI_HELP_EN } }
+
+#[derive(Default)]
+struct CliArgs { help: bool, version: bool, launch: Option<String>, show: Option<String>, import: Vec<String>, dir: Option<String>, error: Option<String> }
+
+fn parse_cli(args: &[String]) -> CliArgs {
+    let mut cli = CliArgs::default();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].clone();
+        index += 1;
+        let (name, inline) = match arg.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
+            _ => (arg.clone(), None),
+        };
+        let takes_value = matches!(name.as_str(), "-l" | "--launch" | "-w" | "--show" | "-I" | "--import" | "-d" | "--dir");
+        let mut value = None;
+        if takes_value {
+            value = match inline { Some(v) => Some(v), None => if index < args.len() { index += 1; Some(args[index - 1].clone()) } else { None } };
+            if value.as_deref().map(str::is_empty).unwrap_or(true) { cli.error = Some(if ui_german() { format!("Zu {name} fehlt ein Wert.") } else { format!("{name} is missing a value.") }); continue; }
+        }
+        match name.as_str() {
+            "-h" | "--help" => cli.help = true,
+            "-V" | "--version" => cli.version = true,
+            "-l" | "--launch" => cli.launch = value,
+            "-w" | "--show" => cli.show = value,
+            "-I" | "--import" => cli.import.extend(value),
+            "-d" | "--dir" => cli.dir = value,
+            other if other.starts_with('-') && other.len() > 1 => cli.error = Some(if ui_german() { format!("Unbekannte Option: {other}") } else { format!("Unknown option: {other}") }),
+            other => { let lower = other.to_lowercase(); if lower.ends_with(".mrpack") || lower.ends_with(".zip") { cli.import.push(other.to_string()); } }
+        }
+    }
+    cli
+}
+
+/// Gibt Text im Terminal aus (Windows: hängt sich dafür an die Konsole an, von der Modhaven gestartet wurde).
+fn print_console(text: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn AttachConsole(process_id: u32) -> i32;
+            fn WriteConsoleW(console: *mut core::ffi::c_void, buffer: *const u16, length: u32, written: *mut u32, reserved: *const core::ffi::c_void) -> i32;
+        }
+        unsafe { AttachConsole(0xFFFF_FFFF); }
+        // Als UTF-16 schreiben, damit Umlaute unabhängig von der Codepage der Konsole stimmen.
+        if let Ok(console) = fs::OpenOptions::new().write(true).open("CONOUT$") {
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            let mut written = 0u32;
+            let ok = unsafe { WriteConsoleW(console.as_raw_handle(), wide.as_ptr(), wide.len() as u32, &mut written, std::ptr::null()) };
+            if ok != 0 { return; }
+        }
+    }
+    let _ = std::io::stdout().write_all(text.as_bytes());
+}
+
+static PENDING_CLI: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Merkt sich Befehle aus der Kommandozeile für die Oberfläche (Import, Anzeigen, Starten).
+fn queue_cli(app: &tauri::AppHandle, cli: CliArgs, base: Option<&str>) {
+    let mut any = false;
+    if let Ok(mut pending) = PENDING_CLI.lock() {
+        for path in cli.import {
+            if path.to_ascii_lowercase().starts_with("curseforge:") { handle_curseforge_link(app, &path); continue; }
+            let absolute = match base { Some(dir) if Path::new(&path).is_relative() => Path::new(dir).join(&path).to_string_lossy().to_string(), _ => path };
+            pending.push(("import".into(), absolute)); any = true;
+        }
+        if let Some(value) = cli.show { pending.push(("show".into(), value)); any = true; }
+        if let Some(value) = cli.launch { pending.push(("launch".into(), value)); any = true; }
+    }
+    if any { show_main_window(app); let _ = app.emit("cli-action", ()); }
+}
+
+#[tauri::command]
+fn take_cli_actions() -> Vec<(String, String)> {
+    PENDING_CLI.lock().map(|mut pending| std::mem::take(&mut *pending)).unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn write_shortcut(desktop: &Path, safe_name: &str, exe: &Path, instance_id: &str) -> Result<PathBuf, String> {
+    use std::os::windows::process::CommandExt;
+    let target = desktop.join(format!("Modhaven - {safe_name}.lnk"));
+    let quote = |text: &str| text.replace('\'', "''");
+    let mut arguments = format!("--launch \"{instance_id}\"");
+    if let Some(dir) = CLI_DIR.get() { arguments.push_str(&format!(" --dir \"{}\"", dir.display())); }
+    let folder = exe.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    let script = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Minecraft-Instanz in Modhaven starten';$s.Save()",
+        quote(&target.to_string_lossy()), quote(&exe.to_string_lossy()), quote(&arguments), quote(&folder), quote(&exe.to_string_lossy()));
+    let status = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .creation_flags(0x0800_0000).status().map_err(|e| format!("PowerShell konnte nicht gestartet werden: {e}"))?;
+    if !status.success() { return Err("Die Verknüpfung konnte nicht erstellt werden.".into()); }
+    Ok(target)
+}
+
+#[cfg(target_os = "linux")]
+fn write_shortcut(desktop: &Path, safe_name: &str, exe: &Path, instance_id: &str) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let target = desktop.join(format!("Modhaven - {safe_name}.desktop"));
+    let mut exec = format!("\"{}\" --launch \"{instance_id}\"", exe.display());
+    if let Some(dir) = CLI_DIR.get() { exec.push_str(&format!(" --dir \"{}\"", dir.display())); }
+    let content = format!("[Desktop Entry]\nType=Application\nName=Modhaven - {safe_name}\nComment=Minecraft-Instanz in Modhaven starten\nExec={exec}\nTerminal=false\nCategories=Game;\n");
+    fs::write(&target, content).map_err(|e| e.to_string())?;
+    let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
+    Ok(target)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn write_shortcut(_desktop: &Path, _safe_name: &str, _exe: &Path, _instance_id: &str) -> Result<PathBuf, String> {
+    Err("Verknüpfungen werden auf diesem System noch nicht unterstützt.".into())
+}
+
+/// Legt auf dem Desktop eine Verknüpfung an, die die Instanz direkt startet (modhaven --launch ID).
+#[tauri::command]
+fn create_instance_shortcut(app: tauri::AppHandle, instance_id: String, instance_name: String) -> Result<String, String> {
+    let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&desktop).map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let cleaned: String = instance_name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' }).collect();
+    let safe_name = if cleaned.trim().is_empty() { "Instanz".to_string() } else { cleaned.trim().to_string() };
+    let path = write_shortcut(&desktop, &safe_name, &exe, &instance_id)?;
+    Ok(strip_verbatim_prefix(path).to_string_lossy().to_string())
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -451,10 +650,29 @@ fn read_global_launch_settings(app: &tauri::AppHandle) -> Result<LaunchSettings,
     }
 }
 
+/// Zerlegt eine Argumentzeile wie in der Shell: Leerzeichen trennen, "…" fasst zusammen.
+fn split_arguments(line: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut has_token = false;
+    for c in line.chars() {
+        match c {
+            '"' => { in_quotes = !in_quotes; has_token = true; }
+            c if c.is_whitespace() && !in_quotes => { if has_token { result.push(std::mem::take(&mut current)); has_token = false; } }
+            c => { current.push(c); has_token = true; }
+        }
+    }
+    if has_token { result.push(current); }
+    result
+}
+
 fn validate_launch_settings(settings: &LaunchSettings) -> Result<(), String> {
     for (name, value) in [("Vor-Befehl", &settings.pre_command), ("Nach-Befehl", &settings.post_command), ("Wrapper", &settings.wrapper_command)] {
         if value.len() > 16_384 { return Err(format!("{name} ist zu lang (maximal 16 KB).")); }
     }
+    if settings.java_args.len() > 4096 { return Err("Die Java-Argumente sind zu lang (maximal 4096 Zeichen).".into()); }
+    if settings.java_args.chars().any(|c| c.is_control() && c != '\t') { return Err("Die Java-Argumente enthalten ungültige Zeichen (keine Zeilenumbrüche).".into()); }
     if settings.environment_variables.len() > 128 { return Err("Es sind höchstens 128 Umgebungsvariablen erlaubt.".into()); }
     for (name, value) in &settings.environment_variables {
         let mut chars = name.chars();
@@ -1251,6 +1469,221 @@ fn running_instances() -> &'static Mutex<HashSet<String>> {
     RUNNING.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Anwendungs-ID aus dem Discord-Developer-Portal (öffentlich, kein Geheimnis).
+const DISCORD_APP_ID: &str = "1582134344355418156";
+
+struct DiscordState {
+    client: Option<discord_rich_presence::DiscordIpcClient>,
+    /// (Instanz-ID, Titelzeile, Statuszeile, Startzeit in Millisekunden)
+    playing: Vec<(String, String, String, i64)>,
+}
+static DISCORD: Mutex<DiscordState> = Mutex::new(DiscordState { client: None, playing: Vec::new() });
+
+fn discord_enabled(app: &tauri::AppHandle) -> bool {
+    settings_read(app).get("discordRpc").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Zeigt die zuletzt gestartete laufende Instanz in Discord an – oder entfernt den Status.
+fn discord_refresh(app: &tauri::AppHandle) {
+    use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
+    let enabled = discord_enabled(app);
+    let Ok(mut state) = DISCORD.lock() else { return; };
+    let Some((_, details, status, started)) = state.playing.last().cloned() else {
+        if let Some(mut client) = state.client.take() { let _ = client.clear_activity(); let _ = client.close(); }
+        return;
+    };
+    if !enabled {
+        if let Some(mut client) = state.client.take() { let _ = client.clear_activity(); let _ = client.close(); }
+        return;
+    }
+    for attempt in 0..2 {
+        if state.client.is_none() {
+            let mut client = DiscordIpcClient::new(DISCORD_APP_ID);
+            if client.connect().is_err() { if attempt == 0 { log_info(app, "Discord ist nicht erreichbar – der Status wird nicht angezeigt."); } return; }
+            state.client = Some(client);
+        }
+        let payload = activity::Activity::new()
+            .details(details.as_str())
+            .state(status.as_str())
+            .timestamps(activity::Timestamps::new().start(started))
+            .assets(activity::Assets::new().large_image("modhaven").large_text("Modhaven"));
+        let failed = state.client.as_mut().map(|client| client.set_activity(payload).is_err()).unwrap_or(true);
+        if !failed { return; }
+        if let Some(mut client) = state.client.take() { let _ = client.close(); }
+    }
+}
+
+fn discord_game_started(app: &tauri::AppHandle, id: &str, name: &str, version: &str, loader: &str) {
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let loader_name = { let mut chars = loader.chars(); match chars.next() { Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(), None => "Vanilla".to_string() } };
+    if let Ok(mut state) = DISCORD.lock() {
+        state.playing.retain(|entry| entry.0 != id);
+        state.playing.push((id.to_string(), if ui_german() { format!("Spielt {name}") } else { format!("Playing {name}") }, format!("Minecraft {version} · {loader_name}"), started));
+    }
+    discord_refresh(app);
+}
+
+fn discord_game_stopped(app: &tauri::AppHandle, id: &str) {
+    if let Ok(mut state) = DISCORD.lock() { state.playing.retain(|entry| entry.0 != id); }
+    discord_refresh(app);
+}
+
+#[tauri::command]
+fn get_discord_rpc(app: tauri::AppHandle) -> bool { discord_enabled(&app) }
+
+#[tauri::command]
+fn set_discord_rpc(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    settings_set(&app, "discordRpc", Value::Bool(enabled))?;
+    discord_refresh(&app);
+    Ok(())
+}
+
+/// Gruppen von Minecraft-Optionen, die zwischen Instanzen abgeglichen werden können.
+const SYNC_CATEGORIES: &[&str] = &["controls", "graphics", "sound", "language", "servers"];
+
+fn option_category(key: &str) -> Option<&'static str> {
+    if key.starts_with("key_") || matches!(key, "mouseSensitivity" | "invertYMouse" | "autoJump" | "toggleCrouch" | "toggleSprint" | "rawMouseInput" | "discreteMouseScroll" | "mouseWheelSensitivity" | "touchscreen") { return Some("controls"); }
+    if key.starts_with("soundCategory_") { return Some("sound"); }
+    if key == "lang" { return Some("language"); }
+    if matches!(key, "renderDistance" | "simulationDistance" | "graphicsMode" | "fancyGraphics" | "ao" | "biomeBlendRadius" | "maxFps" | "enableVsync" | "guiScale" | "particles" | "entityShadows" | "entityDistanceScaling" | "renderClouds" | "mipmapLevels" | "bobView" | "viewBobbing" | "fov" | "gamma" | "screenEffectScale" | "fovEffectScale") { return Some("graphics"); }
+    None
+}
+
+/// Vor Minecraft 1.13 speichern Tasten und manche Werte anders – es wird nur innerhalb derselben "Ära" abgeglichen.
+fn sync_era(version: &str) -> &'static str {
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|v| v.parse::<u32>().ok());
+    let minor = parts.next().and_then(|v| v.parse::<u32>().ok());
+    if major == Some(1) && minor.is_some_and(|m| m < 13) { "legacy" } else { "modern" }
+}
+
+fn sync_categories(app: &tauri::AppHandle) -> Vec<String> {
+    settings_read(app).get("optionsSync").and_then(|v| v.get("categories")).and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_options_sync(app: tauri::AppHandle) -> Vec<String> { sync_categories(&app) }
+
+#[tauri::command]
+fn set_options_sync(app: tauri::AppHandle, categories: Vec<String>) -> Result<(), String> {
+    if categories.iter().any(|c| !SYNC_CATEGORIES.contains(&c.as_str())) { return Err("Unbekannte Kategorie für den Abgleich.".into()); }
+    settings_set(&app, "optionsSync", serde_json::json!({ "categories": categories }))
+}
+
+type SyncMaster = BTreeMap<String, BTreeMap<String, String>>;
+
+fn read_sync_master(shared: &Path) -> SyncMaster {
+    fs::read(shared.join("synced-options.json")).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+}
+
+/// Vor dem Start: gemeinsame Optionen (und Serverliste) in die Instanz übernehmen.
+fn sync_options_before_launch(app: &tauri::AppHandle, mc_dir: &Path, version: &str, enabled: bool) {
+    if !enabled { return; }
+    let categories = sync_categories(app);
+    if categories.is_empty() { return; }
+    let Ok(shared) = shared_minecraft_dir(app) else { return; };
+    let master = read_sync_master(&shared);
+    if let Some(values) = master.get(sync_era(version)) {
+        let mut remaining: BTreeMap<String, String> = values.iter()
+            .filter(|(key, _)| option_category(key).is_some_and(|category| categories.iter().any(|c| c == category)))
+            .map(|(key, value)| (key.clone(), value.clone())).collect();
+        if !remaining.is_empty() {
+            let _ = fs::create_dir_all(mc_dir);
+            let options = mc_dir.join("options.txt");
+            let current = fs::read_to_string(&options).unwrap_or_default();
+            let mut lines: Vec<String> = Vec::new();
+            for line in current.lines() {
+                match line.split_once(':') {
+                    Some((key, _)) if remaining.contains_key(key) => { let value = remaining.remove(key).unwrap_or_default(); lines.push(format!("{key}:{value}")); }
+                    _ => lines.push(line.to_string()),
+                }
+            }
+            for (key, value) in remaining { lines.push(format!("{key}:{value}")); }
+            match fs::write(&options, lines.join("\n") + "\n") {
+                Ok(()) => log_info(app, "Minecraft-Einstellungen aus anderen Instanzen übernommen."),
+                Err(error) => log_error(app, format!("Einstellungen konnten nicht abgeglichen werden: {error}")),
+            }
+        }
+    }
+    if categories.iter().any(|c| c == "servers") {
+        let source = shared.join("synced-servers.dat");
+        let target = mc_dir.join("servers.dat");
+        if source.is_file() {
+            if target.is_file() {
+                let backup = mc_dir.join("servers.dat_vor_abgleich");
+                if !backup.exists() { let _ = fs::copy(&target, &backup); }
+            }
+            let _ = fs::create_dir_all(mc_dir);
+            if fs::copy(&source, &target).is_ok() { log_info(app, "Serverliste aus anderen Instanzen übernommen."); }
+        }
+    }
+}
+
+/// Nach dem Spielen: geänderte Optionen (und Serverliste) für andere Instanzen merken.
+fn sync_options_after_exit(app: &tauri::AppHandle, mc_dir: &Path, version: &str, enabled: bool) {
+    if !enabled { return; }
+    let categories = sync_categories(app);
+    if categories.is_empty() { return; }
+    let Ok(shared) = shared_minecraft_dir(app) else { return; };
+    let _ = fs::create_dir_all(&shared);
+    let mut master = read_sync_master(&shared);
+    let era = master.entry(sync_era(version).to_string()).or_default();
+    let mut changed = false;
+    for line in fs::read_to_string(mc_dir.join("options.txt")).unwrap_or_default().lines() {
+        let Some((key, value)) = line.split_once(':') else { continue; };
+        if option_category(key).is_some_and(|category| categories.iter().any(|c| c == category)) && era.get(key).map(String::as_str) != Some(value) {
+            era.insert(key.to_string(), value.to_string());
+            changed = true;
+        }
+    }
+    if changed {
+        if let Ok(data) = serde_json::to_vec_pretty(&master) { let _ = fs::write(shared.join("synced-options.json"), data); }
+    }
+    if categories.iter().any(|c| c == "servers") {
+        let servers = mc_dir.join("servers.dat");
+        if servers.is_file() { let _ = fs::copy(&servers, shared.join("synced-servers.dat")); }
+    }
+}
+
+/// Prozess-IDs der laufenden Minecraft-Instanzen (zum Beenden hängender Spiele).
+fn instance_pids() -> &'static Mutex<std::collections::HashMap<String, u32>> {
+    static PIDS: OnceLock<Mutex<std::collections::HashMap<String, u32>>> = OnceLock::new();
+    PIDS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Beendet eine laufende (z. B. hängende) Instanz sofort samt Unterprozessen.
+#[tauri::command]
+fn stop_instance(app: tauri::AppHandle, instance_id: String, force: bool) -> Result<(), String> {
+    let pid = {
+        let mut pids = instance_pids().lock().map_err(|e| e.to_string())?;
+        let pid = *pids.get(&instance_id).ok_or("Diese Instanz läuft nicht (mehr).")?;
+        if force { pids.remove(&instance_id); }
+        pid
+    };
+    log_info(&app, format!("Instanz wird {} (Prozess {pid})", if force { "erzwungen beendet" } else { "sanft geschlossen" }));
+    #[cfg(windows)]
+    let result = {
+        use std::os::windows::process::CommandExt;
+        let mut arguments = vec!["/PID".to_string(), pid.to_string(), "/T".to_string()];
+        if force { arguments.push("/F".to_string()); }
+        Command::new("taskkill").args(&arguments).creation_flags(0x0800_0000).status()
+    };
+    #[cfg(not(windows))]
+    let result = Command::new("kill").args([if force { "-KILL" } else { "-TERM" }, &pid.to_string()]).status();
+    match result {
+        Ok(status) if status.success() => Ok(()),
+        other => {
+            if force { if let Ok(mut pids) = instance_pids().lock() { pids.insert(instance_id, pid); } }
+            Err(match other {
+                Ok(_) if !force => "Minecraft ließ sich nicht sanft schließen.".to_string(),
+                Ok(_) => "Der Prozess konnte nicht beendet werden.".to_string(),
+                Err(e) => format!("Der Prozess konnte nicht beendet werden: {e}"),
+            })
+        }
+    }
+}
+
 /// Meldet den Startzustand einer Instanz an die Oberfläche.
 /// state: "starting" | "running" | "crashed" | "stopped" | "idle"
 fn emit_launch_state(app: &tauri::AppHandle, id: &str, state: &str, message: &str, percent: Option<u8>) {
@@ -1532,7 +1965,7 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
     };
 
     let global_settings = read_global_launch_settings(&app)?;
-    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false };
+    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false, java_args: info.java_args.clone() };
     validate_launch_settings(&global_settings)?;
     validate_launch_settings(&instance_settings)?;
 
@@ -1546,6 +1979,7 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
 
     let mc_dir = base.join(".minecraft");
     fs::create_dir_all(&mc_dir).map_err(|e| e.to_string())?;
+    sync_options_before_launch(&app, &mc_dir, &info.version, info.sync_options);
     apply_display_preferences(&mc_dir.join("options.txt"), &info.display_mode, info.window_width, info.window_height)?;
 
     log_info(&app, format!("Minecraft Vanilla-Dateien werden vorbereitet (Version {}) …", info.version));
@@ -1700,6 +2134,12 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
     log_info(&app, format!("Speicher: -Xms{}M -Xmx{}M", info.min_memory_mb.min(max_memory_mb), max_memory_mb));
     command.args.insert(0, format!("-Xmx{}M", max_memory_mb));
     command.args.insert(0, format!("-Xms{}M", info.min_memory_mb.min(max_memory_mb)));
+    // Eigene Java-Argumente (global, dann Instanz) direkt hinter den Speicherangaben einfügen.
+    let mut extra_java_args = split_arguments(&global_settings.java_args);
+    extra_java_args.extend(split_arguments(&info.java_args));
+    extra_java_args.retain(|arg| !arg.starts_with("-Xms") && !arg.starts_with("-Xmx"));
+    if !extra_java_args.is_empty() { log_info(&app, format!("Zusätzliche Java-Argumente: {}", extra_java_args.join(" "))); }
+    for (offset, arg) in extra_java_args.into_iter().enumerate() { command.args.insert(2 + offset, arg); }
     let mut launch_environment = command.env.into_iter().collect::<BTreeMap<_,_>>();
     launch_environment.extend(global_settings.environment_variables.clone());
     launch_environment.extend(instance_settings.environment_variables.clone());
@@ -1767,6 +2207,8 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
         Ok(c) => {
             log_info(&app, "Minecraft-Prozess erfolgreich gestartet – warte auf Ausgabe …");
             emit_launch_state(&app, id, "running", "Läuft", None);
+            if let Ok(mut pids) = instance_pids().lock() { pids.insert(id.to_string(), c.id()); }
+            discord_game_started(&app, id, &info.name, &info.version, &info.loader);
             c
         }
         Err(e) => {
@@ -1805,16 +2247,24 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
     let working_dir = command.working_dir;
     let instance_id = id.to_string();
     let hook_log_path = base.join("modhaven-hook-errors.log");
+    let sync_mc_dir = base.join(".minecraft");
+    let sync_version = info.version.clone();
+    let sync_enabled = info.sync_options;
     std::thread::spawn(move || {
         let exit_code = child.wait().ok().and_then(|status| status.code()).unwrap_or(-1);
         let elapsed = started_at.elapsed().as_secs();
-        if exit_code == 0 {
+        let killed_by_user = instance_pids().lock().map(|mut pids| pids.remove(&instance_id).is_none()).unwrap_or(false);
+        if killed_by_user {
+            log_info(&app_for_monitor, format!("Minecraft wurde von dir beendet (Laufzeit {elapsed}s)"));
+        } else if exit_code == 0 {
             log_info(&app_for_monitor, format!("Minecraft beendet (Exit-Code 0, Laufzeit {elapsed}s)"));
         } else {
             log_error(&app_for_monitor, format!("Minecraft beendet mit Exit-Code {exit_code} (Laufzeit {elapsed}s) – siehe MC/MC-ERR Zeilen oben"));
         }
         if let Ok(mut running) = running_instances().lock() { running.remove(&instance_id); }
-        if exit_code == 0 {
+        sync_options_after_exit(&app_for_monitor, &sync_mc_dir, &sync_version, sync_enabled);
+        discord_game_stopped(&app_for_monitor, &instance_id);
+        if exit_code == 0 || killed_by_user {
             emit_launch_state(&app_for_monitor, &instance_id, "stopped", "", None);
         } else {
             emit_launch_state(&app_for_monitor, &instance_id, "crashed", &format!("Minecraft wurde mit einem Fehler beendet (Exit-Code {exit_code}). Details stehen auf der Log-Seite."), None);
@@ -2300,7 +2750,7 @@ fn create_instance(app: tauri::AppHandle, name: String, version: String, loader:
     if path.exists(){return Err("Es gibt bereits einen Instanzordner mit diesem Namen.".into());}
     let mods_path = path.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_path).map_err(|e| format!("Instanzordner konnte nicht erstellt werden: {e}"))?;
-    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
+    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), java_args: String::new(), sync_options: false, environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(path.join("modhaven-instance.json"), json).map_err(|e| e.to_string())?;
     fs::write(path.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\n", info.version, info.loader)).map_err(|e| e.to_string())?;
@@ -2333,14 +2783,14 @@ fn rename_instance(app: tauri::AppHandle, instance_id: String, name: String, ren
 }
 
 #[tauri::command]
-fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool, pre_command: String, post_command: String, wrapper_command: String, environment_variables: BTreeMap<String, String>, display_mode: String, window_width: u32, window_height: u32) -> Result<InstanceInfo, String> {
+fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool, pre_command: String, post_command: String, wrapper_command: String, java_args: String, environment_variables: BTreeMap<String, String>, display_mode: String, window_width: u32, window_height: u32, sync_options: bool) -> Result<InstanceInfo, String> {
     if !(512..=32768).contains(&min_memory_mb) || !(1024..=65536).contains(&max_memory_mb) || min_memory_mb > max_memory_mb {
         return Err("Der Arbeitsspeicher muss zwischen 512 MB und 32 GB (Minimum) sowie 1 und 64 GB (Maximum) liegen; das Minimum darf nicht größer als das Maximum sein.".into());
     }
     let base = instance_path(&app, &instance_id)?;
     let manifest = base.join("modhaven-instance.json");
     let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let launch_settings = LaunchSettings { pre_command: pre_command.clone(), post_command: post_command.clone(), wrapper_command: wrapper_command.clone(), environment_variables: environment_variables.clone(), hide_window_when_game_runs: false };
+    let launch_settings = LaunchSettings { pre_command: pre_command.clone(), post_command: post_command.clone(), wrapper_command: wrapper_command.clone(), environment_variables: environment_variables.clone(), hide_window_when_game_runs: false, java_args: java_args.clone() };
     validate_launch_settings(&launch_settings)?;
     if !matches!(display_mode.as_str(), "default" | "fullscreen" | "windowed") { return Err("Unbekannter Minecraft-Anzeigemodus.".into()); }
     if display_mode == "windowed" && (!(640..=7680).contains(&window_width) || !(480..=4320).contains(&window_height)) { return Err("Die Fenstergröße muss mindestens 640 × 480 und höchstens 7680 × 4320 Pixel betragen.".into()); }
@@ -2357,6 +2807,8 @@ fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path:
     info.pre_command = pre_command;
     info.post_command = post_command;
     info.wrapper_command = wrapper_command;
+    info.java_args = java_args;
+    info.sync_options = sync_options;
     info.environment_variables = environment_variables;
     info.display_mode = display_mode;
     info.window_width = window_width;
@@ -3703,8 +4155,23 @@ fn remove_mod(app: tauri::AppHandle, instance_id: String, file_name: String, kin
     Ok(())
 }
 
+// Im Debug-Build ist Single-Instance aus; so bleibt die Abhängigkeit trotzdem "benutzt" (keine Cargo-Warnung).
+#[cfg(debug_assertions)]
+use tauri_plugin_single_instance as _;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let cli = parse_cli(&std::env::args().skip(1).collect::<Vec<_>>());
+    if cli.help { print_console(cli_help()); std::process::exit(0); }
+    if cli.version { print_console(&format!("Modhaven {}\n", env!("CARGO_PKG_VERSION"))); std::process::exit(0); }
+    if let Some(error) = &cli.error { print_console(&format!("{error}\n\n{}", cli_help())); std::process::exit(2); }
+    let isolated = cli.dir.is_some();
+    if let Some(dir) = &cli.dir {
+        let mut path = PathBuf::from(dir);
+        if path.is_relative() { if let Ok(current) = std::env::current_dir() { path = current.join(path); } }
+        let _ = fs::create_dir_all(&path);
+        let _ = CLI_DIR.set(path);
+    }
     if std::env::var_os("MODHAVEN_RESTART").is_some() {
         // Neustart nach hängender Oberfläche: kurz warten, bis der alte Prozess beendet ist.
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -3717,7 +4184,15 @@ pub fn run() {
     let builder = tauri::Builder::default();
     // Nur im Release-Build: Neustarts im Entwicklungsmodus sollen nicht an einen alten, versteckten Prozess gehen.
     #[cfg(not(debug_assertions))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| { show_main_window(app); }));
+    let builder = if isolated { builder } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            show_main_window(app);
+            let forwarded = parse_cli(&args.iter().skip(1).cloned().collect::<Vec<_>>());
+            queue_cli(app, forwarded, Some(cwd.as_str()));
+        }))
+    };
+    #[cfg(debug_assertions)]
+    let _ = isolated;
     builder
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started | tauri::webview::PageLoadEvent::Finished) {
@@ -3754,7 +4229,8 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
+            queue_cli(app.handle(), cli, None);
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 // Token beim Start im Hintergrund erneuern (nur im RAM halten).
@@ -3804,6 +4280,7 @@ pub fn run() {
             let show = tauri::menu::MenuItem::with_id(app, "show", "Modhaven öffnen", true, None::<&str>)?;
             let quit = tauri::menu::MenuItem::with_id(app, "quit", "Beenden", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&show, &quit])?;
+            app.manage(TrayItems(show.clone(), quit.clone()));
             let mut tray = tauri::tray::TrayIconBuilder::with_id("modhaven-tray")
                 .tooltip("Modhaven")
                 .menu(&menu)
@@ -3822,7 +4299,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, take_pending_link, get_curseforge_pack, frontend_ready, read_log, clear_log])
+        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, set_tray_language, take_pending_link, take_cli_actions, stop_instance, get_options_sync, set_options_sync, get_discord_rpc, set_discord_rpc, create_instance_shortcut, get_curseforge_pack, frontend_ready, read_log, clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }

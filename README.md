@@ -41,6 +41,13 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
 - Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
 - Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Daten` beside it.
+- Use command-line arguments (`--help`, `--version`, `--launch NAME`, `--show NAME`, `--import FILE|curseforge://…`, `--dir FOLDER`); a running Modhaven receives the command. Create a desktop shortcut for an instance from its settings.
+- Stop a hanging instance with the "Beenden" button (soft stop first, "Erzwingen" after 15 s).
+- Add extra Java arguments globally and per instance (appended after the memory flags).
+- Choose the interface color (green, teal, blue, violet, pink, amber, gray) in Settings → Design.
+- Use the interface in German or English. The language follows the system language (German system → German, otherwise English) and can be changed in Settings → Design. Translations live in `src/i18n-en.ts` (German text → English; `{}` marks a placeholder in the key, `{0}`, `{1}` … in the value).
+- Optionally sync selected Minecraft options (controls, graphics, sound, language, server list) between instances.
+- Optionally show a Discord Rich Presence ("Playing <instance>") while Minecraft runs (off by default).
 - Write a log (`modhaven.log`) with detailed start information and open its folder from the log page.
 
 Some provider features require API credentials configured by the user in **Settings**. CurseForge search and downloads require a CurseForge API key.
@@ -74,7 +81,7 @@ This builds the per-user Windows installer (no administrator rights). To build e
 pnpm installers
 ```
 
-The `release/` folder then contains `Modhaven-Setup-Benutzer.exe` (per user), `Modhaven-Setup-System.exe` (all users, asks for administrator rights) and `Modhaven-Portable.zip`.
+The `release/` folder then contains `Modhaven-Setup-User.exe` (per user), `Modhaven-Setup-System.exe` (all users, asks for administrator rights) and `Modhaven-Portable.zip`.
 
 Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 

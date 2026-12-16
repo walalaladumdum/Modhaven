@@ -18,7 +18,7 @@ function build(extraArgs, target) {
   console.log("Fertig:", join(out, target));
 }
 
-build("", "Modhaven-Setup-Benutzer.exe");
+build("", "Modhaven-Setup-User.exe");
 build("--config src-tauri/tauri.system.conf.json", "Modhaven-Setup-System.exe");
 
 // Portable ZIP: modhaven.exe + portable.txt (schaltet den portablen Modus ein)

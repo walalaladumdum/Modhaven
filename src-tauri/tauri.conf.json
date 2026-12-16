@@ -38,7 +38,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["German"],
+        "languages": ["German", "English"],
         "displayLanguageSelector": false
       }
     },
