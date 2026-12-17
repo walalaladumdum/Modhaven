@@ -101,6 +101,8 @@ struct InstanceInfo {
     #[serde(default)]
     pack_version_label: String,
     #[serde(default)]
+    pack_source: String,
+    #[serde(default)]
     java_path: String,
     #[serde(default = "default_min_memory")]
     min_memory_mb: u32,
@@ -552,6 +554,7 @@ static PENDING_CLI: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// Merkt sich Befehle aus der Kommandozeile für die Oberfläche (Import, Anzeigen, Starten).
 fn queue_cli(app: &tauri::AppHandle, cli: CliArgs, base: Option<&str>) {
+    let quiet = quiet_launch(app, &cli);
     let mut any = false;
     if let Ok(mut pending) = PENDING_CLI.lock() {
         for path in cli.import {
@@ -562,7 +565,7 @@ fn queue_cli(app: &tauri::AppHandle, cli: CliArgs, base: Option<&str>) {
         if let Some(value) = cli.show { pending.push(("show".into(), value)); any = true; }
         if let Some(value) = cli.launch { pending.push(("launch".into(), value)); any = true; }
     }
-    if any { show_main_window(app); let _ = app.emit("cli-action", ()); }
+    if any { if !quiet { show_main_window(app); } let _ = app.emit("cli-action", ()); }
 }
 
 #[tauri::command]
@@ -615,6 +618,15 @@ fn create_instance_shortcut(app: tauri::AppHandle, instance_id: String, instance
     let path = write_shortcut(&desktop, &safe_name, &exe, &instance_id)?;
     Ok(strip_verbatim_prefix(path).to_string_lossy().to_string())
 }
+
+/// Startet der Nutzer nur ein Modpack (--launch) und blendet Modhaven beim Spielen aus, bleibt das Fenster von Anfang an unsichtbar.
+fn quiet_launch(app: &tauri::AppHandle, cli: &CliArgs) -> bool {
+    cli.launch.is_some() && cli.show.is_none() && cli.import.is_empty()
+        && read_global_launch_settings(app).map(|s| s.hide_window_when_game_runs).unwrap_or(false)
+}
+
+#[tauri::command]
+fn show_window(app: tauri::AppHandle) { show_main_window(&app); }
 
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -796,6 +808,137 @@ async fn upload_minecraft_skin(app: tauri::AppHandle, skin_path: String, variant
         });
     }
     Ok(())
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SkinEntry { id: String, name: String, variant: String }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkinLibraryItem { id: String, name: String, variant: String, data_url: String }
+
+fn skin_library_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = modhaven_config_dir(app)?.join("skins");
+    fs::create_dir_all(&dir).map_err(|e| format!("Skin-Bibliothek konnte nicht gespeichert werden: {e}"))?;
+    Ok(dir)
+}
+
+fn skin_library_read(app: &tauri::AppHandle) -> Result<Vec<SkinEntry>, String> {
+    let file = skin_library_dir(app)?.join("library.json");
+    Ok(fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default())
+}
+
+fn skin_library_write(app: &tauri::AppHandle, entries: &[SkinEntry]) -> Result<(), String> {
+    let file = skin_library_dir(app)?.join("library.json");
+    fs::write(file, serde_json::to_vec_pretty(entries).map_err(|e| e.to_string())?).map_err(|e| format!("Skin-Bibliothek konnte nicht gespeichert werden: {e}"))
+}
+
+fn skin_clean_name(name: &str, fallback: &str) -> String {
+    let cleaned: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    let cleaned = cleaned.trim().to_string();
+    if cleaned.is_empty() { fallback.to_string() } else { cleaned }
+}
+
+fn skin_valid_variant(variant: &str) -> Result<String, String> {
+    let variant = variant.to_lowercase();
+    if variant == "classic" || variant == "slim" { Ok(variant) } else { Err("Bitte wähle das Steve- oder Alex-Modell aus.".into()) }
+}
+
+fn skin_validate_png(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > 2 * 1024 * 1024 { return Err("Die Skin-PNG darf höchstens 2 MB groß sein.".into()); }
+    if bytes.len() < 24 || bytes.get(..8) != Some(&b"\x89PNG\r\n\x1a\n"[..]) { return Err("Bitte wähle eine gültige PNG-Skin-Datei aus.".into()); }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().map_err(|_| "Ungültige PNG-Datei.")?);
+    let height = u32::from_be_bytes(bytes[20..24].try_into().map_err(|_| "Ungültige PNG-Datei.")?);
+    if width != 64 || (height != 64 && height != 32) { return Err("Minecraft-Skins müssen 64 × 64 oder 64 × 32 Pixel groß sein.".into()); }
+    Ok(())
+}
+
+fn skin_id_ok(id: &str) -> bool { !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric()) }
+
+fn skin_item(dir: &Path, entry: &SkinEntry) -> Option<SkinLibraryItem> {
+    let bytes = fs::read(dir.join(format!("{}.png", entry.id))).ok()?;
+    Some(SkinLibraryItem { id: entry.id.clone(), name: entry.name.clone(), variant: entry.variant.clone(), data_url: format!("data:image/png;base64,{}", encode_base64(&bytes)) })
+}
+
+fn skin_store(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str, fallback: &str, variant: &str) -> Result<SkinLibraryItem, String> {
+    skin_validate_png(&bytes)?;
+    let variant = skin_valid_variant(variant)?;
+    let dir = skin_library_dir(app)?;
+    let mut entries = skin_library_read(app)?;
+    for entry in &entries {
+        if entry.variant == variant {
+            if let Ok(existing) = fs::read(dir.join(format!("{}.png", entry.id))) {
+                if existing == bytes { return skin_item(&dir, entry).ok_or_else(|| "Skin konnte nicht gelesen werden.".to_string()); }
+            }
+        }
+    }
+    let id = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+    fs::write(dir.join(format!("{id}.png")), &bytes).map_err(|e| format!("Skin-Bibliothek konnte nicht gespeichert werden: {e}"))?;
+    let entry = SkinEntry { id, name: skin_clean_name(name, fallback), variant };
+    entries.push(entry.clone());
+    skin_library_write(app, &entries)?;
+    skin_item(&dir, &entry).ok_or_else(|| "Skin konnte nicht gelesen werden.".to_string())
+}
+
+#[tauri::command]
+fn skin_library_list(app: tauri::AppHandle) -> Result<Vec<SkinLibraryItem>, String> {
+    let dir = skin_library_dir(&app)?;
+    Ok(skin_library_read(&app)?.iter().filter_map(|entry| skin_item(&dir, entry)).collect())
+}
+
+#[tauri::command]
+fn skin_library_add(app: tauri::AppHandle, path: String, name: String, variant: String) -> Result<SkinLibraryItem, String> {
+    let bytes = fs::read(&path).map_err(|e| format!("Skin-Datei konnte nicht gelesen werden: {e}"))?;
+    let fallback = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Skin").to_string();
+    skin_store(&app, bytes, &name, &fallback, &variant)
+}
+
+#[tauri::command]
+async fn skin_library_add_current(app: tauri::AppHandle, url: String, name: String, variant: String) -> Result<SkinLibraryItem, String> {
+    let url = url.replacen("http://", "https://", 1);
+    if !url.starts_with("https://textures.minecraft.net/") { return Err("Der Skin-Download ist nur von textures.minecraft.net erlaubt.".into()); }
+    let response = reqwest::Client::new().get(&url).send().await.map_err(|e| format!("Skin konnte nicht heruntergeladen werden: {e}"))?
+        .error_for_status().map_err(|e| format!("Skin konnte nicht heruntergeladen werden: {e}"))?;
+    let bytes = response.bytes().await.map_err(|e| format!("Skin konnte nicht heruntergeladen werden: {e}"))?.to_vec();
+    skin_store(&app, bytes, &name, "Aktueller Skin", &variant)
+}
+
+#[tauri::command]
+fn skin_library_rename(app: tauri::AppHandle, id: String, name: String) -> Result<(), String> {
+    if !skin_id_ok(&id) { return Err("Ungültige Skin-ID.".into()); }
+    let mut entries = skin_library_read(&app)?;
+    let entry = entries.iter_mut().find(|e| e.id == id).ok_or("Der Skin wurde in der Bibliothek nicht gefunden.")?;
+    entry.name = skin_clean_name(&name, &entry.name);
+    skin_library_write(&app, &entries)
+}
+
+#[tauri::command]
+fn skin_library_set_variant(app: tauri::AppHandle, id: String, variant: String) -> Result<(), String> {
+    if !skin_id_ok(&id) { return Err("Ungültige Skin-ID.".into()); }
+    let variant = skin_valid_variant(&variant)?;
+    let mut entries = skin_library_read(&app)?;
+    let entry = entries.iter_mut().find(|e| e.id == id).ok_or("Der Skin wurde in der Bibliothek nicht gefunden.")?;
+    entry.variant = variant;
+    skin_library_write(&app, &entries)
+}
+
+#[tauri::command]
+fn skin_library_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    if !skin_id_ok(&id) { return Err("Ungültige Skin-ID.".into()); }
+    let mut entries = skin_library_read(&app)?;
+    entries.retain(|e| e.id != id);
+    skin_library_write(&app, &entries)?;
+    let _ = fs::remove_file(skin_library_dir(&app)?.join(format!("{id}.png")));
+    Ok(())
+}
+
+#[tauri::command]
+async fn skin_library_apply(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    if !skin_id_ok(&id) { return Err("Ungültige Skin-ID.".into()); }
+    let entry = skin_library_read(&app)?.into_iter().find(|e| e.id == id).ok_or("Der Skin wurde in der Bibliothek nicht gefunden.")?;
+    let path = skin_library_dir(&app)?.join(format!("{}.png", entry.id));
+    upload_minecraft_skin(app, path.to_string_lossy().to_string(), entry.variant).await
 }
 
 #[tauri::command]
@@ -1128,6 +1271,47 @@ struct ImportCandidate {
     guessed: bool,
 }
 
+/// Liest, mit welchem Modpack eine Instanz der CurseForge- oder Modrinth-App verknüpft ist (falls vermerkt).
+fn read_pack_link(dir: &Path) -> Option<(String, String, String)> {
+    let number = |value: Option<&Value>| value.and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).filter(|n| *n > 0);
+    if let Ok(bytes) = fs::read(dir.join("minecraftinstance.json")) {
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            let modpack = value.get("installedModpack");
+            let project = number(modpack.and_then(|m| m.get("addonID"))).or_else(|| number(value.get("projectID")));
+            let file = number(modpack.and_then(|m| m.get("installedFile")).and_then(|f| f.get("id"))).or_else(|| number(value.get("fileID")));
+            if let (Some(project), Some(file)) = (project, file) { return Some(("CurseForge".into(), project.to_string(), file.to_string())); }
+        }
+    }
+    if let Ok(bytes) = fs::read(dir.join("profile.json")) {
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            let linked = value.get("metadata").and_then(|m| m.get("linked_data")).or_else(|| value.get("linked_data"));
+            if let Some(linked) = linked {
+                let project = text(linked, "project_id");
+                let version = text(linked, "version_id");
+                if !project.is_empty() && !version.is_empty() { return Some(("Modrinth".into(), project, version)); }
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn link_instance_pack(app: tauri::AppHandle, instance_id: String, source: String, project_id: String, version_id: String, version_label: String) -> Result<InstanceInfo, String> {
+    if !["Modrinth", "CurseForge"].contains(&source.as_str()) || project_id.trim().is_empty() || version_id.trim().is_empty() {
+        return Err("Ungültige Modpack-Verknüpfung.".into());
+    }
+    let base = instance_path(&app, &instance_id)?;
+    let manifest = base.join("modhaven-instance.json");
+    let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    info.pack_source = source;
+    info.project_id = project_id.trim().to_string();
+    info.pack_version_id = version_id.trim().to_string();
+    info.pack_version_label = version_label.chars().filter(|c| !c.is_control()).take(120).collect();
+    fs::write(&manifest, serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    log_info(&app, format!("Instanz mit Modpack verknüpft: {} → {} {}", info.name, info.pack_source, info.project_id));
+    Ok(info)
+}
+
 fn count_jars(dir: &Path) -> u32 {
     fs::read_dir(dir).map(|entries| entries.flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
@@ -1316,6 +1500,11 @@ async fn import_instance_folder(app: tauri::AppHandle, source_path: String, laun
     }
     let launcher_label: String = launcher.chars().filter(|c| !c.is_control()).take(40).collect();
     instance.source = format!("Importiert ({})", launcher_label.trim());
+    if let Some((pack_source, project_id, version_id)) = read_pack_link(&source) {
+        instance.pack_source = pack_source;
+        instance.project_id = project_id;
+        instance.pack_version_id = version_id;
+    }
     let icon = match find_local_icon(&source) { Some(found) => Some(found), None => fetch_thumbnail_icon(&source).await };
     if let Some((bytes, ext)) = icon { store_instance_icon(&base, &mut instance, &bytes, &ext); }
     fs::write(base.join("modhaven-instance.json"), serde_json::to_vec_pretty(&instance).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -1783,7 +1972,6 @@ fn read_blocked_mods(app: &tauri::AppHandle, instance_id: &str) -> Result<Vec<Bl
     let base = instance_path(app, instance_id)?;
     let data = match fs::read(base.join("modhaven-blocked-mods.json")) { Ok(d) => d, Err(_) => return Ok(Vec::new()) };
     let items: Vec<Value> = serde_json::from_slice(&data).unwrap_or_default();
-    let mods_dir = base.join(".minecraft").join("mods");
     let registered: Vec<(String, String)> = fs::read(base.join("modhaven-instance.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<InstanceInfo>(&bytes).ok())
         .map(|info| info.mods.iter().filter(|m| m.kind == "mod" && m.source == "CurseForge").map(|m| (m.id.clone(), m.version_id.clone())).collect())
@@ -2127,7 +2315,6 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
         }
     };
     command.args.retain(|arg| !arg.starts_with("-Xms") && !arg.starts_with("-Xmx"));
-    let system_memory = get_system_memory();
     let max_memory_mb = {
         info.max_memory_mb.max(1024)
     };
@@ -2750,7 +2937,7 @@ fn create_instance(app: tauri::AppHandle, name: String, version: String, loader:
     if path.exists(){return Err("Es gibt bereits einen Instanzordner mit diesem Namen.".into());}
     let mods_path = path.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_path).map_err(|e| format!("Instanzordner konnte nicht erstellt werden: {e}"))?;
-    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), java_args: String::new(), sync_options: false, environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
+    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), pack_source: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), java_args: String::new(), sync_options: false, environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(path.join("modhaven-instance.json"), json).map_err(|e| e.to_string())?;
     fs::write(path.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\n", info.version, info.loader)).map_err(|e| e.to_string())?;
@@ -2912,15 +3099,16 @@ async fn check_pack_update(app: tauri::AppHandle, instance_id: String, curseforg
     let base = instance_path(&app, &instance_id)?;
     let data = fs::read(base.join("modhaven-instance.json")).map_err(|e| e.to_string())?;
     let info: InstanceInfo = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
-    if !["Modrinth", "CurseForge"].contains(&info.source.as_str()) || info.project_id.is_empty() {
+    let pack_source = if info.pack_source.is_empty() { info.source.clone() } else { info.pack_source.clone() };
+    if !["Modrinth", "CurseForge"].contains(&pack_source.as_str()) || info.project_id.is_empty() {
         return Err("Für diese Instanz sind keine Modpack-Projektdaten gespeichert. Sie muss neu installiert werden, damit Modhaven Updates zuordnen kann.".into());
     }
     if info.pack_version_id.is_empty() { return Err("Die installierte Pack-Version ist nicht gespeichert. Modhaven kann Updates für diese Instanz nicht zuordnen.".into()); }
-    let pack = Pack { source:info.source.clone(), id:info.project_id.clone(), slug:String::new(), title:info.name.clone(), description:String::new(), icon:String::new(), url:String::new(), downloads:0, version:info.version.clone(), loader:info.loader.clone(), score:0 };
+    let pack = Pack { source:pack_source.clone(), id:info.project_id.clone(), slug:String::new(), title:info.name.clone(), description:String::new(), icon:String::new(), url:String::new(), downloads:0, version:info.version.clone(), loader:info.loader.clone(), score:0 };
     let releases = get_pack_versions(pack, curseforge_key).await?;
     let Some(latest) = releases.first() else { return Ok(None); };
     if latest.id == info.pack_version_id { return Ok(None); }
-    Ok(Some(PackUpdate { instance_id, current_label:if info.pack_version_label.is_empty(){info.pack_version_id}else{info.pack_version_label}, latest_label:latest.label.clone(), game_version:latest.game_version.clone(), loader:latest.loader.clone() }))
+    Ok(Some(PackUpdate { instance_id, current_label:if !info.pack_version_label.is_empty(){info.pack_version_label.clone()}else{releases.iter().find(|r| r.id == info.pack_version_id).map(|r| r.label.clone()).unwrap_or_else(|| info.pack_version_id.clone())}, latest_label:latest.label.clone(), game_version:latest.game_version.clone(), loader:latest.loader.clone() }))
 }
 
 async fn pack_archive_url(client: &reqwest::Client, pack: &Pack, key: &str, selected_id: &str) -> Result<String, String> {
@@ -4186,8 +4374,8 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     let builder = if isolated { builder } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            show_main_window(app);
             let forwarded = parse_cli(&args.iter().skip(1).cloned().collect::<Vec<_>>());
+            if !quiet_launch(app, &forwarded) { show_main_window(app); }
             queue_cli(app, forwarded, Some(cwd.as_str()));
         }))
     };
@@ -4230,7 +4418,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            let quiet = quiet_launch(app.handle(), &cli);
             queue_cli(app.handle(), cli, None);
+            if !quiet { show_main_window(app.handle()); }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 // Token beim Start im Hintergrund erneuern (nur im RAM halten).
@@ -4299,7 +4489,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, set_tray_language, take_pending_link, take_cli_actions, stop_instance, get_options_sync, set_options_sync, get_discord_rpc, set_discord_rpc, create_instance_shortcut, get_curseforge_pack, frontend_ready, read_log, clear_log])
+        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, link_instance_pack, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, skin_library_list, skin_library_add, skin_library_add_current, skin_library_rename, skin_library_set_variant, skin_library_delete, skin_library_apply, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, set_tray_language, show_window, take_pending_link, take_cli_actions, stop_instance, get_options_sync, set_options_sync, get_discord_rpc, set_discord_rpc, create_instance_shortcut, get_curseforge_pack, frontend_ready, read_log, clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }

@@ -10,7 +10,7 @@ type Pack = {
   icon: string; url: string; downloads: number; version: string; loader: string; score: number;
 };
 type InstalledMod = { kind?: string; source: string; id: string; title: string; fileName: string; url: string; versionId?:string; versionLabel?:string; icon?:string; iconChecked?:boolean; enabled?:boolean };
-type Instance = { id: string; name: string; version: string; loader: string; loaderVersion?: string; projectId?:string; packVersionId?:string; packVersionLabel?:string; javaPath?:string;javaArgs?:string;syncOptions?:boolean; minMemoryMb?:number; maxMemoryMb?:number; autoMemory?:boolean; authorMemoryMb?:number|null; source: string; path: string; mods: InstalledMod[]; icon?:string; preCommand?:string; postCommand?:string; wrapperCommand?:string; environmentVariables?:Record<string,string>;displayMode?:string;windowWidth?:number;windowHeight?:number;playTimeSeconds?:number };
+type Instance = { id: string; name: string; version: string; loader: string; loaderVersion?: string; projectId?:string; packSource?:string; packVersionId?:string; packVersionLabel?:string; javaPath?:string;javaArgs?:string;syncOptions?:boolean; minMemoryMb?:number; maxMemoryMb?:number; autoMemory?:boolean; authorMemoryMb?:number|null; source: string; path: string; mods: InstalledMod[]; icon?:string; preCommand?:string; postCommand?:string; wrapperCommand?:string; environmentVariables?:Record<string,string>;displayMode?:string;windowWidth?:number;windowHeight?:number;playTimeSeconds?:number };
 type LaunchSettings = {javaArgs?:string;preCommand:string;postCommand:string;wrapperCommand:string;environmentVariables:Record<string,string>;hideWindowWhenGameRuns?:boolean};
 type JavaInstallation = {path:string;version:string;major:number};
 type SystemMemory = {totalMb:number;recommendedMb:number;safeMaxMb:number};
@@ -22,6 +22,7 @@ type AuthStatus = { clientId:string; profile:AuthProfile|null; connected:boolean
 type MinecraftSkin = {id:string;state:string;url:string;variant:string};
 type MinecraftCape = {id:string;state:string;url:string;alias:string};
 type MinecraftCosmetics = {skins:MinecraftSkin[];capes:MinecraftCape[]};
+type SkinLibraryItem = {id:string;name:string;variant:string;dataUrl:string};
 
 function environmentVariablesToText(variables:Record<string,string>|undefined){return Object.entries(variables||{}).map(([name,value])=>`${name}=${value}`).join("\n");}
 function parseEnvironmentVariables(value:string){const result:Record<string,string>={};for(const [index,line] of value.split(/\r?\n/).entries()){if(!line.trim())continue;const separator=line.indexOf("=");if(separator<1)throw new Error(`Umgebungsvariable in Zeile ${index+1} braucht das Format NAME=Wert.`);const name=line.slice(0,separator).trim();if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))throw new Error(`Ungültiger Variablenname in Zeile ${index+1}: ${name}`);result[name]=line.slice(separator+1);}return result;}
@@ -218,11 +219,11 @@ async function openBlockedModsDialog(instance:{id:string;name:string}){
 function prepareInstance(i:{id:string}){void invoke("prepare_instance",{instanceId:i.id}).catch(()=>{});void invoke("identify_instance_mods",{instanceId:i.id,curseforgeKey:localStorage.getItem(keyName)||""}).catch(()=>{});}
 
 type SkinViewer={setSkin:(url:string,slim:boolean)=>void;setSlim:(slim:boolean)=>void;setCape:(url:string)=>void};
-function createSkinViewer(canvas:HTMLCanvasElement):SkinViewer{
+function createSkinViewer(canvas:HTMLCanvasElement,opts?:{still?:boolean;yaw?:number}):SkinViewer{
   type V3=[number,number,number];
   type Face={p:[V3,V3,V3];tex:"skin"|"cape";r:[number,number,number,number];shade:number};
   const ctx=canvas.getContext("2d");
-  let skin:HTMLImageElement|null=null,cape:HTMLImageElement|null=null,slim=false,yaw=-0.6,dragging=false,lastX=0,running=false;
+  let skin:HTMLImageElement|null=null,cape:HTMLImageElement|null=null,slim=false,yaw=opts?.yaw??-0.6,dragging=false,lastX=0,running=false;
   const load=(url:string)=>new Promise<HTMLImageElement|null>(resolve=>{
     if(!url){resolve(null);return;}
     const src=url.replace(/^http:\/\//i,"https://");
@@ -248,7 +249,7 @@ function createSkinViewer(canvas:HTMLCanvasElement):SkinViewer{
   const build=(t:number):Face[]=>{
     if(!skin)return [];
     const legacy=skin.height*2===skin.width;const arm=slim?3:4;const f:Face[]=[];
-    const a=Math.sin(t*2.6)*.65;
+    const a=opts?.still?0:Math.sin(t*2.6)*.65;
     f.push(...box("skin",0,0,8,8,8,[-4,24,-4],0,false),...box("skin",32,0,8,8,8,[-4,24,-4],.5,false));
     f.push(...box("skin",16,16,8,12,4,[-4,12,-2],0,false));
     const rightArm=[...box("skin",40,16,arm,12,4,[-4-arm,12,-2],0,false),...(legacy?[]:box("skin",40,32,arm,12,4,[-4-arm,12,-2],.25,false))];
@@ -289,20 +290,44 @@ function createSkinViewer(canvas:HTMLCanvasElement):SkinViewer{
     if(!canvas.hidden)draw();
     requestAnimationFrame(loop);
   };
-  const start=()=>{if(!running){running=true;requestAnimationFrame(loop);}};
+  const start=()=>{if(opts?.still){draw();return;}if(!running){running=true;requestAnimationFrame(loop);}};
   canvas.addEventListener("pointerdown",event=>{dragging=true;lastX=event.clientX;canvas.setPointerCapture(event.pointerId);canvas.style.cursor="grabbing";});
   canvas.addEventListener("pointermove",event=>{if(!dragging)return;yaw+=(event.clientX-lastX)*.015;lastX=event.clientX;});
   const stop=()=>{dragging=false;canvas.style.cursor="grab";};
   canvas.addEventListener("pointerup",stop);canvas.addEventListener("pointercancel",stop);
   return {
     setSkin:(url,isSlim)=>{slim=isSlim;void load(url).then(img=>{
-      const empty=document.querySelector<HTMLElement>("#cosmetics-skin-empty");
+      const empty=opts?.still?null:document.querySelector<HTMLElement>("#cosmetics-skin-empty");
       if(img){skin=img;canvas.hidden=false;if(empty)empty.hidden=true;start();}
       else if(!skin){canvas.hidden=true;if(empty){empty.hidden=false;empty.textContent="Das Skin-Bild konnte nicht geladen werden. Mit „Aktualisieren“ versuchst du es erneut.";}}
     });},
     setSlim:isSlim=>{slim=isSlim;},
     setCape:url=>{void load(url).then(img=>{cape=img;})}
   };
+}
+
+/** Erkennt am Skin-Bild, ob es das schmale Alex-Modell ist (nur bei 64×64: der Armstreifen ist leer). */
+function detectSlim(dataUrl:string):Promise<boolean|null>{
+  return new Promise(resolve=>{
+    const img=new Image();
+    img.onload=()=>{
+      if(img.width!==64||img.height!==64){resolve(img.height===32?false:null);return;}
+      const canvas=document.createElement("canvas");canvas.width=64;canvas.height=64;
+      const ctx=canvas.getContext("2d");if(!ctx){resolve(null);return;}
+      ctx.drawImage(img,0,0);
+      try{const data=ctx.getImageData(54,20,2,12).data;let transparent=true;for(let i=3;i<data.length;i+=4)if(data[i]!==0){transparent=false;break;}resolve(transparent);}
+      catch{resolve(null);}
+    };
+    img.onerror=()=>resolve(null);
+    img.src=dataUrl;
+  });
+}
+
+function drawCapeThumb(canvas:HTMLCanvasElement,url:string){
+  const ctx=canvas.getContext("2d");if(!ctx||!url)return;
+  const img=new Image();
+  img.onload=()=>{const k=img.width/64;ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,1*k,1*k,10*k,16*k,0,0,canvas.width,canvas.height);};
+  img.src=url.replace(/^http:\/\//i,"https://");
 }
 
 function toast(message: string) {
@@ -387,7 +412,7 @@ async function renderLogPage() {
 
 async function renderSettingsPage(){
   let accountStatus:AuthStatus|null=null;
-  view.innerHTML=`<div class="simple-heading"><div><div class="eyebrow">MODHAVEN ANPASSEN</div><h1>Einstellungen</h1><p>Anbieter-Zugänge, Microsoft-Konto und erweiterte Speicheroptionen.</p></div></div><div class="settings-layout"><section class="settings-section settings-wide"><div class="settings-section-heading"><span class="settings-mark">◐</span><div><h2>Design</h2><p>Wähle die Farbe der Oberfläche. Die Auswahl gilt sofort und wird gespeichert.</p></div></div><div class="theme-grid">${themes.map(theme=>`<button class="theme-swatch ${currentTheme()===theme.id?"chosen":""}" data-theme-choice="${theme.id}"><i style="background:hsl(${theme.hue} ${theme.id==="gray"?"9":"62"}% 66%)"></i>${theme.name}</button>`).join("")}</div><div class="language-row"><label for="language-select">Sprache der Oberfläche</label><select id="language-select"><option value="auto">Automatisch (Systemsprache)</option><option value="de">Deutsch</option><option value="en">English</option></select></div></section><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⇄</span><div><h2>Verbindungen</h2><p>Deine Zugangsdaten bleiben lokal auf diesem Gerät.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>CurseForge API-Key</strong><span>Für Suche, Pack-Details und Downloads auf CurseForge.</span></div><div class="settings-control"><input class="text-field" id="settings-curseforge-key" type="password" autocomplete="off" placeholder="API-Key einfügen" value="${esc(localStorage.getItem(keyName)||"")}"><button class="button primary" id="settings-save-key">Speichern</button></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Microsoft-Konto</strong><span id="settings-account-state">Verbindungsstatus wird geladen …</span></div><div class="settings-actions"><button class="button secondary" id="settings-account-action">Konto verbinden</button></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Beim Schließen in die Systemablage</strong><span>Modhaven läuft im Hintergrund weiter. Über das Symbol in der Systemablage öffnest oder beendest du es.</span></div><div class="settings-actions"><label class="tray-option"><input type="checkbox" id="settings-close-tray"> Aktiv</label></div></div><div class="settings-item cosmetics-manager"><div class="settings-item-copy"><strong>Minecraft-Skin und Cape</strong><span>Lade deinen aktuellen Java-Skin und wähle ein Cape aus deinem Konto.</span></div><div class="cosmetics-preview"><canvas id="cosmetics-skin-preview" class="skin-3d" width="300" height="456" aria-label="3D-Vorschau deines Skins" hidden></canvas><span id="cosmetics-skin-empty">Kein Skin geladen</span><div><strong id="cosmetics-skin-name">Minecraft-Profil</strong><small id="cosmetics-cape-name">Cape wird noch nicht geladen</small></div></div><div class="cosmetics-controls"><label class="select-wrap"><span>SKIN-MODELL</span><select id="cosmetics-skin-variant" class="text-field"><option value="classic">Steve (Classic)</option><option value="slim">Alex (Slim)</option></select></label><button class="button secondary" id="cosmetics-change-skin" disabled>Skin-PNG auswählen</button><label class="select-wrap"><span>VERFÜGBARES CAPE</span><select id="cosmetics-cape" class="text-field" disabled><option value="">Kein Cape</option></select></label><div class="settings-actions"><button class="button secondary" id="cosmetics-apply-cape" disabled>Cape anlegen</button><button class="button secondary" id="cosmetics-hide-cape" disabled>Cape ausblenden</button><button class="button quiet" id="cosmetics-refresh" disabled>Aktualisieren</button></div></div><div class="account-test-result" id="cosmetics-result">Melde dich mit deinem Microsoft-Konto an, um Skin und Capes zu verwalten. Eigene Capes können nicht hochgeladen werden.</div></div></section><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⚙</span><div><h2>Erweiterte Einstellungen</h2><p>Speicherort, Startverhalten und zusätzliche Minecraft-Dateien.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Modhaven-Datenordner</strong><span>Hier liegen deine Instanzen, Mods, Ressourcenpakete, Shader und verwaltete Java-Versionen.</span></div><div class="settings-control"><input class="text-field" id="settings-storage-path" readonly value="Lade Speicherort …"><button class="button secondary" id="settings-change-storage">Ordner ändern …</button></div></div><div class="inline-note">Der Wechsel öffnet einen Systemdialog und verschiebt deine vorhandenen Instanzdaten.</div><details class="launch-settings" open><summary>Globale Startbefehle und Umgebungsvariablen</summary><p class="inline-note">Diese Werte gelten für alle Instanzen. Instanzwerte überschreiben globale Umgebungsvariablen. Befehle werden mit deinen Windows- bzw. Linux/macOS-Benutzerrechten ausgeführt.</p><label class="field-label" for="global-pre-command">Vor dem Spielstart</label><textarea class="text-field launch-command-field" id="global-pre-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-post-command">Nach dem Spielende</label><textarea class="text-field launch-command-field" id="global-post-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-java-args">Zusätzliche Java-Argumente</label><input class="text-field" id="global-java-args" placeholder="z. B. -XX:+UseZGC -Dfoo=bar (gilt für alle Instanzen)" autocomplete="off" spellcheck="false"><label class="field-label" for="global-wrapper-command">Wrapper für Minecraft</label><input class="text-field" id="global-wrapper-command" placeholder="z. B. mangohud (Programm und Argumente)"><label class="field-label" for="global-environment">Umgebungsvariablen · eine pro Zeile</label><textarea class="text-field launch-command-field" id="global-environment" placeholder="NAME=Wert"></textarea><span class="field-label">Minecraft-Einstellungen zwischen Instanzen abgleichen</span><div class="sync-grid">${syncCategories.map(([id,label])=>`<label><input type="checkbox" data-sync-category="${id}">${label}</label>`).join("")}</div><div class="inline-note">Gilt nur für Instanzen, bei denen der Abgleich in den Instanz-Einstellungen eingeschaltet ist. Nach dem Spielen merkt sich Modhaven die gewählten Werte, beim nächsten Start einer anderen Instanz werden sie übernommen. Minecraft vor und ab 1.13 speichert Tasten unterschiedlich, deshalb werden die beiden Gruppen getrennt abgeglichen.</div><label class="auto-memory-option"><input id="discord-rpc" type="checkbox"><span><strong>Discord-Status anzeigen</strong><small>Zeigt in Discord „Spielt Instanzname“ mit Minecraft-Version und Spielzeit, solange Minecraft läuft. Discord muss geöffnet sein.</small></span></label><label class="auto-memory-option hide-launcher-option"><input id="hide-launcher-while-playing" type="checkbox"><span><strong>Modhaven während des Spielens ausblenden</strong><small>Das Fenster erscheint automatisch wieder, wenn Minecraft geschlossen wird.</small></span></label><div class="inline-note">Reihenfolge: globaler Vorbefehl → Instanz-Vorbefehl → Spiel → Instanz-Nachbefehl → globaler Nachbefehl. Verfügbare Kontextvariablen: MODHAVEN_INSTANCE_ID, MODHAVEN_INSTANCE_NAME, MODHAVEN_INSTANCE_PATH, MODHAVEN_GAME_VERSION, MODHAVEN_MODLOADER.</div><div class="settings-actions launch-save"><button class="button primary" id="global-launch-save">Startoptionen speichern</button></div></details></section><section class="settings-section" id="java-settings"><div class="settings-section-heading"><span class="settings-mark">J</span><div><h2>Java</h2><p>Modhaven wählt für jede Minecraft-Version automatisch die passende Java-Version. Gib hier den Ordner an, in dem deine Java-Installationen liegen (z. B. der Ordner „java_versions“ der Modrinth-App). Du musst Java dann nicht mehr pro Instanz einstellen.</p></div></div><label class="field-label" for="java-folder">Java-Ordner</label><div class="path-picker"><input class="text-field" id="java-folder" placeholder="z. B. F:/Modrinth/meta/java_versions"><button class="button secondary" id="java-folder-browse">Wählen …</button><button class="button primary" id="java-folder-save">Speichern</button></div><p class="inline-note" id="java-folder-info">Java wird gesucht …</p></section></div>`;
+  view.innerHTML=`<div class="simple-heading"><div><div class="eyebrow">MODHAVEN ANPASSEN</div><h1>Einstellungen</h1><p>Anbieter-Zugänge, Microsoft-Konto und erweiterte Speicheroptionen.</p></div></div><div class="settings-layout"><section class="settings-section settings-wide"><div class="settings-section-heading"><span class="settings-mark">◐</span><div><h2>Design</h2><p>Wähle die Farbe der Oberfläche. Die Auswahl gilt sofort und wird gespeichert.</p></div></div><div class="theme-grid">${themes.map(theme=>`<button class="theme-swatch ${currentTheme()===theme.id?"chosen":""}" data-theme-choice="${theme.id}"><i style="background:hsl(${theme.hue} ${theme.id==="gray"?"9":"62"}% 66%)"></i>${theme.name}</button>`).join("")}</div><div class="language-row"><label for="language-select">Sprache der Oberfläche</label><select id="language-select"><option value="auto">Automatisch (Systemsprache)</option><option value="de">Deutsch</option><option value="en">English</option></select></div></section><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⇄</span><div><h2>Verbindungen</h2><p>Deine Zugangsdaten bleiben lokal auf diesem Gerät.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>CurseForge API-Key</strong><span>Für Suche, Pack-Details und Downloads auf CurseForge.</span></div><div class="settings-control"><input class="text-field" id="settings-curseforge-key" type="password" autocomplete="off" placeholder="API-Key einfügen" value="${esc(localStorage.getItem(keyName)||"")}"><button class="button primary" id="settings-save-key">Speichern</button></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Microsoft-Konto</strong><span id="settings-account-state">Verbindungsstatus wird geladen …</span></div><div class="settings-actions"><button class="button secondary" id="settings-account-action">Konto verbinden</button></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Beim Schließen in die Systemablage</strong><span>Modhaven läuft im Hintergrund weiter. Über das Symbol in der Systemablage öffnest oder beendest du es.</span></div><div class="settings-actions"><label class="tray-option"><input type="checkbox" id="settings-close-tray"> Aktiv</label></div></div><div class="settings-item cosmetics-manager"><div class="settings-item-copy"><strong>Minecraft-Skin und Cape</strong><span>Lade deinen aktuellen Java-Skin und wähle ein Cape aus deinem Konto.</span></div><div class="cosmetics-preview"><canvas id="cosmetics-skin-preview" class="skin-3d" width="300" height="456" aria-label="3D-Vorschau deines Skins" hidden></canvas><span id="cosmetics-skin-empty">Kein Skin geladen</span><div><strong id="cosmetics-skin-name">Minecraft-Profil</strong><small id="cosmetics-cape-name">Cape wird noch nicht geladen</small></div></div><div class="cosmetics-controls"><label class="select-wrap"><span>SKIN-MODELL</span><select id="cosmetics-skin-variant" class="text-field"><option value="classic">Steve (Classic)</option><option value="slim">Alex (Slim)</option></select></label><button class="button secondary" id="cosmetics-change-skin" disabled>Skin-PNG auswählen</button><label class="select-wrap"><span>VERFÜGBARES CAPE</span><select id="cosmetics-cape" class="text-field" disabled><option value="">Kein Cape</option></select></label><div class="settings-actions"><button class="button secondary" id="cosmetics-apply-cape" disabled>Cape anlegen</button><button class="button secondary" id="cosmetics-hide-cape" disabled>Cape ausblenden</button><button class="button quiet" id="cosmetics-refresh" disabled>Aktualisieren</button></div></div><div class="account-test-result" id="cosmetics-result">Melde dich mit deinem Microsoft-Konto an, um Skin und Capes zu verwalten. Eigene Capes können nicht hochgeladen werden.</div><div class="skin-library"><div class="skin-library-head"><strong>Skin-Bibliothek</strong><span>Speichere mehrere Skins und wechsle mit einem Klick.</span><div class="settings-actions"><button class="button secondary" id="skin-lib-add">Skin hinzufügen</button><button class="button secondary" id="skin-lib-save-current" disabled>Aktuellen Skin speichern</button></div></div><div class="skin-grid" id="skin-grid"></div><div class="cape-head"><strong>Capes</strong></div><div class="cape-grid" id="cape-grid"></div></div></div></section><section class="settings-section"><div class="settings-section-heading"><span class="settings-mark">⚙</span><div><h2>Erweiterte Einstellungen</h2><p>Speicherort, Startverhalten und zusätzliche Minecraft-Dateien.</p></div></div><div class="settings-item"><div class="settings-item-copy"><strong>Modhaven-Datenordner</strong><span>Hier liegen deine Instanzen, Mods, Ressourcenpakete, Shader und verwaltete Java-Versionen.</span></div><div class="settings-control"><input class="text-field" id="settings-storage-path" readonly value="Lade Speicherort …"><button class="button secondary" id="settings-change-storage">Ordner ändern …</button></div></div><div class="inline-note">Der Wechsel öffnet einen Systemdialog und verschiebt deine vorhandenen Instanzdaten.</div><details class="launch-settings" open><summary>Globale Startbefehle und Umgebungsvariablen</summary><p class="inline-note">Diese Werte gelten für alle Instanzen. Instanzwerte überschreiben globale Umgebungsvariablen. Befehle werden mit deinen Windows- bzw. Linux/macOS-Benutzerrechten ausgeführt.</p><label class="field-label" for="global-pre-command">Vor dem Spielstart</label><textarea class="text-field launch-command-field" id="global-pre-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-post-command">Nach dem Spielende</label><textarea class="text-field launch-command-field" id="global-post-command" placeholder="Optionaler Befehl"></textarea><label class="field-label" for="global-java-args">Zusätzliche Java-Argumente</label><input class="text-field" id="global-java-args" placeholder="z. B. -XX:+UseZGC -Dfoo=bar (gilt für alle Instanzen)" autocomplete="off" spellcheck="false"><label class="field-label" for="global-wrapper-command">Wrapper für Minecraft</label><input class="text-field" id="global-wrapper-command" placeholder="z. B. mangohud (Programm und Argumente)"><label class="field-label" for="global-environment">Umgebungsvariablen · eine pro Zeile</label><textarea class="text-field launch-command-field" id="global-environment" placeholder="NAME=Wert"></textarea><span class="field-label">Minecraft-Einstellungen zwischen Instanzen abgleichen</span><div class="sync-grid">${syncCategories.map(([id,label])=>`<label><input type="checkbox" data-sync-category="${id}">${label}</label>`).join("")}</div><div class="inline-note">Gilt nur für Instanzen, bei denen der Abgleich in den Instanz-Einstellungen eingeschaltet ist. Nach dem Spielen merkt sich Modhaven die gewählten Werte, beim nächsten Start einer anderen Instanz werden sie übernommen. Minecraft vor und ab 1.13 speichert Tasten unterschiedlich, deshalb werden die beiden Gruppen getrennt abgeglichen.</div><label class="auto-memory-option"><input id="discord-rpc" type="checkbox"><span><strong>Discord-Status anzeigen</strong><small>Zeigt in Discord „Spielt Instanzname“ mit Minecraft-Version und Spielzeit, solange Minecraft läuft. Discord muss geöffnet sein.</small></span></label><label class="auto-memory-option hide-launcher-option"><input id="hide-launcher-while-playing" type="checkbox"><span><strong>Modhaven während des Spielens ausblenden</strong><small>Das Fenster erscheint automatisch wieder, wenn Minecraft geschlossen wird.</small></span></label><div class="inline-note">Reihenfolge: globaler Vorbefehl → Instanz-Vorbefehl → Spiel → Instanz-Nachbefehl → globaler Nachbefehl. Verfügbare Kontextvariablen: MODHAVEN_INSTANCE_ID, MODHAVEN_INSTANCE_NAME, MODHAVEN_INSTANCE_PATH, MODHAVEN_GAME_VERSION, MODHAVEN_MODLOADER.</div><div class="settings-actions launch-save"><button class="button primary" id="global-launch-save">Startoptionen speichern</button></div></details></section><section class="settings-section" id="java-settings"><div class="settings-section-heading"><span class="settings-mark">J</span><div><h2>Java</h2><p>Modhaven wählt für jede Minecraft-Version automatisch die passende Java-Version. Gib hier den Ordner an, in dem deine Java-Installationen liegen (z. B. der Ordner „java_versions“ der Modrinth-App). Du musst Java dann nicht mehr pro Instanz einstellen.</p></div></div><label class="field-label" for="java-folder">Java-Ordner</label><div class="path-picker"><input class="text-field" id="java-folder" placeholder="z. B. F:/Modrinth/meta/java_versions"><button class="button secondary" id="java-folder-browse">Wählen …</button><button class="button primary" id="java-folder-save">Speichern</button></div><p class="inline-note" id="java-folder-info">Java wird gesucht …</p></section></div>`;
   try{
     const status=await invoke<AuthStatus>("get_auth_status");accountStatus=status;if(activePage!=="Einstellungen")return;
     const accountState=view.querySelector<HTMLElement>("#settings-account-state");if(accountState)accountState.textContent=status.profile?`Angemeldet als ${status.profile.name}`:status.connected?"Microsoft-Konto gespeichert":"Nicht angemeldet";
@@ -417,13 +442,68 @@ async function renderSettingsPage(){
   }
   view.querySelector("#settings-account-action")!.addEventListener("click",()=>{if(accountStatus?.connected&&!accountStatus.profile)view.querySelector<HTMLButtonElement>("#settings-test-auth")!.click();else void openMicrosoftDialog();});
   let cosmeticCapes:MinecraftCape[]=[];const skinViewer=createSkinViewer(view.querySelector<HTMLCanvasElement>("#cosmetics-skin-preview")!);
-  const loadCosmetics=async()=>{const result=view.querySelector<HTMLElement>("#cosmetics-result")!;const button=view.querySelector<HTMLButtonElement>("#cosmetics-refresh")!;button.disabled=true;button.textContent="Lade …";result.classList.remove("success","error");result.textContent="Minecraft-Profil wird geladen …";try{const data=await invoke<MinecraftCosmetics>("get_minecraft_cosmetics");const activeSkin=data.skins.find(item=>item.state.toLowerCase()==="active")||data.skins[0];const preview=view.querySelector<HTMLCanvasElement>("#cosmetics-skin-preview")!;const empty=view.querySelector<HTMLElement>("#cosmetics-skin-empty")!;const skinName=view.querySelector<HTMLElement>("#cosmetics-skin-name")!;const capeName=view.querySelector<HTMLElement>("#cosmetics-cape-name")!;const capeSelect=view.querySelector<HTMLSelectElement>("#cosmetics-cape")!;if(activeSkin?.url){preview.hidden=false;skinViewer.setSkin(activeSkin.url,activeSkin.variant.toLowerCase()==="slim");empty.hidden=true;view.querySelector<HTMLSelectElement>("#cosmetics-skin-variant")!.value=activeSkin.variant.toLowerCase()==="slim"?"slim":"classic";skinName.textContent=`Skin aktiv · ${activeSkin.variant.toLowerCase()==="slim"?"Alex":"Steve"}`;}else{preview.hidden=true;empty.hidden=false;skinName.textContent="Kein aktiver Skin gefunden";}cosmeticCapes=data.capes;const activeCape=data.capes.find(item=>item.state.toLowerCase()==="active");skinViewer.setCape(activeCape?.url||"");capeSelect.innerHTML=`<option value="">Kein Cape</option>${data.capes.map(cape=>`<option value="${esc(cape.id)}">${esc(cape.alias||"Minecraft-Cape")}</option>`).join("")}`;capeSelect.value=activeCape?.id||"";capeName.textContent=activeCape?`Aktiv: ${activeCape.alias||"Cape"}`:data.capes.length?"Kein Cape aktiv":"Keine freischaltbaren Capes auf diesem Konto";capeSelect.disabled=!data.capes.length;view.querySelector<HTMLButtonElement>("#cosmetics-apply-cape")!.disabled=!data.capes.length;view.querySelector<HTMLButtonElement>("#cosmetics-hide-cape")!.disabled=!activeCape;result.textContent="Profil geladen. Skins und Capes werden für dein Minecraft-Konto gespeichert.";result.classList.add("success");}catch(error){result.textContent=String(error);result.classList.add("error");}finally{button.disabled=false;button.textContent="Aktualisieren";}};
+  let currentSkin:{url:string;variant:string}|null=null;
+  const renderCapeGrid=(capes:MinecraftCape[],activeId:string)=>{
+    const grid=view.querySelector<HTMLElement>("#cape-grid");if(!grid)return;
+    grid.innerHTML=`<button class="cape-card${activeId?"":" active"}" data-cape-choice=""><span class="cape-none">∅</span><small>Kein Cape</small></button>`+capes.map(c=>`<button class="cape-card${c.id===activeId?" active":""}" data-cape-choice="${esc(c.id)}"><canvas width="60" height="96"></canvas><small>${esc(c.alias||"Cape")}</small>${c.id===activeId?"<em class=\"cape-badge\">Aktiv</em>":""}</button>`).join("");
+    grid.querySelectorAll<HTMLButtonElement>("[data-cape-choice]").forEach((button,index)=>{
+      const cape=capes[index-1];const canvas=button.querySelector("canvas");
+      if(cape&&canvas)drawCapeThumb(canvas,cape.url);
+      button.addEventListener("click",async()=>{
+        const id=button.dataset.capeChoice||"";
+        const select=view.querySelector<HTMLSelectElement>("#cosmetics-cape")!;select.value=id;select.dispatchEvent(new Event("change"));
+        if(!accountStatus?.connected)return;
+        try{
+          if(id){await invoke("select_minecraft_cape",{capeId:id});toast("Cape wurde angelegt.");}
+          else{await invoke("hide_minecraft_cape");toast("Cape wurde ausgeblendet.");}
+          await loadCosmetics();
+        }catch(error){toast(id?`Cape konnte nicht angelegt werden: ${error}`:`Cape konnte nicht ausgeblendet werden: ${error}`);}
+      });
+    });
+  };
+  const loadCosmetics=async()=>{const result=view.querySelector<HTMLElement>("#cosmetics-result")!;const button=view.querySelector<HTMLButtonElement>("#cosmetics-refresh")!;button.disabled=true;button.textContent="Lade …";result.classList.remove("success","error");result.textContent="Minecraft-Profil wird geladen …";try{const data=await invoke<MinecraftCosmetics>("get_minecraft_cosmetics");const activeSkin=data.skins.find(item=>item.state.toLowerCase()==="active")||data.skins[0];const preview=view.querySelector<HTMLCanvasElement>("#cosmetics-skin-preview")!;const empty=view.querySelector<HTMLElement>("#cosmetics-skin-empty")!;const skinName=view.querySelector<HTMLElement>("#cosmetics-skin-name")!;const capeName=view.querySelector<HTMLElement>("#cosmetics-cape-name")!;const capeSelect=view.querySelector<HTMLSelectElement>("#cosmetics-cape")!;if(activeSkin?.url){currentSkin={url:activeSkin.url,variant:activeSkin.variant.toLowerCase()==="slim"?"slim":"classic"};const saveCurrent=view.querySelector<HTMLButtonElement>("#skin-lib-save-current");if(saveCurrent)saveCurrent.disabled=false;preview.hidden=false;skinViewer.setSkin(activeSkin.url,activeSkin.variant.toLowerCase()==="slim");empty.hidden=true;view.querySelector<HTMLSelectElement>("#cosmetics-skin-variant")!.value=activeSkin.variant.toLowerCase()==="slim"?"slim":"classic";skinName.textContent=`Skin aktiv · ${activeSkin.variant.toLowerCase()==="slim"?"Alex":"Steve"}`;}else{preview.hidden=true;empty.hidden=false;skinName.textContent="Kein aktiver Skin gefunden";}cosmeticCapes=data.capes;const activeCape=data.capes.find(item=>item.state.toLowerCase()==="active");renderCapeGrid(data.capes,activeCape?.id||"");skinViewer.setCape(activeCape?.url||"");capeSelect.innerHTML=`<option value="">Kein Cape</option>${data.capes.map(cape=>`<option value="${esc(cape.id)}">${esc(cape.alias||"Minecraft-Cape")}</option>`).join("")}`;capeSelect.value=activeCape?.id||"";capeName.textContent=activeCape?`Aktiv: ${activeCape.alias||"Cape"}`:data.capes.length?"Kein Cape aktiv":"Keine freischaltbaren Capes auf diesem Konto";capeSelect.disabled=!data.capes.length;view.querySelector<HTMLButtonElement>("#cosmetics-apply-cape")!.disabled=!data.capes.length;view.querySelector<HTMLButtonElement>("#cosmetics-hide-cape")!.disabled=!activeCape;result.textContent="Profil geladen. Skins und Capes werden für dein Minecraft-Konto gespeichert.";result.classList.add("success");}catch(error){result.textContent=String(error);result.classList.add("error");}finally{button.disabled=false;button.textContent="Aktualisieren";}};
   view.querySelector("#cosmetics-refresh")!.addEventListener("click",()=>void loadCosmetics());
   view.querySelector<HTMLSelectElement>("#cosmetics-cape")!.addEventListener("change",event=>{const id=(event.target as HTMLSelectElement).value;skinViewer.setCape(cosmeticCapes.find(cape=>cape.id===id)?.url||"");});
   view.querySelector<HTMLSelectElement>("#cosmetics-skin-variant")!.addEventListener("change",event=>skinViewer.setSlim((event.target as HTMLSelectElement).value==="slim"));
   view.querySelector("#cosmetics-change-skin")!.addEventListener("click",async()=>{try{const skinPath=await invoke<string|null>("plugin:dialog|open",{options:{directory:false,multiple:false,title:tr("Minecraft-Skin auswählen"),filters:[{name:tr("Minecraft-Skin (PNG)"),extensions:["png"]}]}});if(!skinPath)return;const button=view.querySelector<HTMLButtonElement>("#cosmetics-change-skin")!;button.disabled=true;button.textContent="Lade hoch …";await invoke("upload_minecraft_skin",{skinPath,variant:view.querySelector<HTMLSelectElement>("#cosmetics-skin-variant")!.value});toast("Minecraft-Skin wurde aktualisiert.");await loadCosmetics();}catch(error){toast(`Skin konnte nicht geändert werden: ${error}`);}finally{const button=view.querySelector<HTMLButtonElement>("#cosmetics-change-skin");if(button){button.disabled=!accountStatus?.connected;button.textContent="Skin-PNG auswählen";}}});
   view.querySelector("#cosmetics-apply-cape")!.addEventListener("click",async()=>{const capeId=view.querySelector<HTMLSelectElement>("#cosmetics-cape")!.value;if(!capeId){toast("Wähle zuerst ein Cape aus.");return;}const button=view.querySelector<HTMLButtonElement>("#cosmetics-apply-cape")!;button.disabled=true;button.textContent="Speichere …";try{await invoke("select_minecraft_cape",{capeId});toast("Cape wurde angelegt.");await loadCosmetics();}catch(error){toast(`Cape konnte nicht angelegt werden: ${error}`);}finally{button.disabled=false;button.textContent="Cape anlegen";}});
   view.querySelector("#cosmetics-hide-cape")!.addEventListener("click",async()=>{const button=view.querySelector<HTMLButtonElement>("#cosmetics-hide-cape")!;button.disabled=true;try{await invoke("hide_minecraft_cape");toast("Cape wurde ausgeblendet.");await loadCosmetics();}catch(error){toast(`Cape konnte nicht ausgeblendet werden: ${error}`);}finally{button.disabled=false;}});
+  const renderSkinLibrary=async()=>{
+    const grid=view.querySelector<HTMLElement>("#skin-grid");if(!grid)return;
+    let library:SkinLibraryItem[]=[];
+    try{library=await invoke<SkinLibraryItem[]>("skin_library_list");}catch{library=[];}
+    grid.innerHTML=library.length?library.map(item=>`<div class="skin-card"><canvas width="132" height="200" data-skin-thumb="${esc(item.id)}" aria-label="3D-Vorschau deines Skins"></canvas><div class="skin-card-name"><strong>${esc(item.name)}</strong><small>${item.variant==="slim"?"Alex":"Steve"}</small></div><div class="skin-card-actions"><button class="button secondary" data-skin-apply="${esc(item.id)}"${accountStatus?.connected?"":" disabled"}>Anlegen</button><button class="button quiet" data-skin-delete="${esc(item.id)}">Löschen</button></div></div>`).join(""):`<div class="skin-empty">Noch keine Skins gespeichert.</div>`;
+    const thumbs=new Map<string,SkinViewer>();
+    library.forEach(item=>{const canvas=grid.querySelector<HTMLCanvasElement>(`[data-skin-thumb="${CSS.escape(item.id)}"]`);if(!canvas)return;const thumb=createSkinViewer(canvas,{still:true,yaw:-0.55});thumb.setSkin(item.dataUrl,item.variant==="slim");thumbs.set(item.id,thumb);});
+    grid.querySelectorAll<HTMLButtonElement>("[data-skin-apply]").forEach(button=>button.addEventListener("click",async()=>{
+      button.disabled=true;
+      try{await invoke("skin_library_apply",{id:button.dataset.skinApply});toast("Minecraft-Skin wurde aktualisiert.");await loadCosmetics();}
+      catch(error){toast(`Skin konnte nicht geändert werden: ${error}`);}
+      finally{button.disabled=!accountStatus?.connected;}
+    }));
+    grid.querySelectorAll<HTMLButtonElement>("[data-skin-delete]").forEach(button=>button.addEventListener("click",async()=>{
+      const item=library.find(entry=>entry.id===button.dataset.skinDelete);
+      if(!item||!confirm(tr(`Skin „${item.name}“ aus der Bibliothek löschen?`)))return;
+      try{await invoke("skin_library_delete",{id:item.id});toast("Skin gelöscht.");await renderSkinLibrary();}
+      catch(error){toast(`Skin-Bibliothek konnte nicht geändert werden: ${error}`);}
+    }));
+  };
+  view.querySelector("#skin-lib-add")!.addEventListener("click",async()=>{
+    try{
+      const skinPath=await invoke<string|null>("plugin:dialog|open",{options:{directory:false,multiple:false,title:tr("Minecraft-Skin auswählen"),filters:[{name:tr("Minecraft-Skin (PNG)"),extensions:["png"]}]}});
+      if(!skinPath)return;
+      const added=await invoke<SkinLibraryItem>("skin_library_add",{path:skinPath,name:"",variant:view.querySelector<HTMLSelectElement>("#cosmetics-skin-variant")!.value});
+      const slim=await detectSlim(added.dataUrl);
+      if(slim!==null&&(slim?"slim":"classic")!==added.variant)await invoke("skin_library_set_variant",{id:added.id,variant:slim?"slim":"classic"});
+      toast("Skin wurde zur Bibliothek hinzugefügt.");await renderSkinLibrary();
+    }catch(error){toast(`Skin konnte nicht hinzugefügt werden: ${error}`);}
+  });
+  view.querySelector("#skin-lib-save-current")!.addEventListener("click",async()=>{
+    const skin=currentSkin;if(!skin)return;
+    try{await invoke("skin_library_add_current",{url:skin.url,name:"",variant:skin.variant});toast("Aktueller Skin wurde gespeichert.");await renderSkinLibrary();}
+    catch(error){toast(`Skin konnte nicht hinzugefügt werden: ${error}`);}
+  });
+  void renderSkinLibrary();
   if(accountStatus?.connected)void loadCosmetics();
   view.querySelector("#settings-change-storage")!.addEventListener("click",()=>void openStorageDialog());
 }
@@ -540,24 +620,31 @@ function fillPackIcons(){
 }
 const identifyTried=new Set<string>();
 let identifyQueue:Promise<unknown>=Promise.resolve();
+let sizeQueue:Promise<unknown>=Promise.resolve();
+let identifyTimer=0;
+const identifiedKey="modhaven.identified";
+function markIdentified(id:string){const stamps=stored<Record<string,number>>(identifiedKey,{} as Record<string,number>);stamps[id]=Date.now();save(identifiedKey,stamps);}
+function scheduleIdentify(){if(identifyTimer)return;identifyTimer=window.setTimeout(()=>{identifyTimer=0;identifyAllMods();},8000);}
 function identifyAllMods(){
   for(const instance of instances()){
     if(identifyTried.has(instance.id))continue;
     identifyTried.add(instance.id);
+    const lastRun=stored<Record<string,number>>(identifiedKey,{} as Record<string,number>)[instance.id];
+    if(lastRun&&Date.now()-lastRun<86400000)continue;
     identifyQueue=identifyQueue.then(()=>invoke<number>("identify_instance_mods",{instanceId:instance.id,curseforgeKey:localStorage.getItem(keyName)||""}))
-      .then(count=>count>0?invoke<InstalledMod[]>("list_instance_mods",{instanceId:instance.id}).then(mods=>{save(instanceName,instances().map(item=>item.id===instance.id?{...item,mods}:item));}):undefined)
+      .then(count=>{markIdentified(instance.id);return count>0?invoke<InstalledMod[]>("list_instance_mods",{instanceId:instance.id}).then(mods=>{save(instanceName,instances().map(item=>item.id===instance.id?{...item,mods}:item));}):undefined;})
       .catch(()=>{});
   }
 }
 function fillInstanceSizes(){
   fillBlockedModButtons();
   fillPackIcons();
-  identifyAllMods();
+  scheduleIdentify();
   for(const instance of instances()){
     const cached=instanceSizes[instance.id];
     if(cached)showInstanceSize(instance.id);
     if(cached&&Date.now()-cached.at<60000)continue;
-    void invoke<number>("get_instance_size",{instanceId:instance.id})
+    sizeQueue=sizeQueue.then(()=>invoke<number>("get_instance_size",{instanceId:instance.id}))
       .then(bytes=>{instanceSizes[instance.id]={bytes,at:Date.now()};showInstanceSize(instance.id);})
       .catch(()=>{const element=document.querySelector<HTMLElement>(`[data-instance-size="${CSS.escape(instance.id)}"]`);if(element&&!cached)element.textContent="";});
   }
@@ -604,6 +691,7 @@ function renderInstances() {
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-delete]").forEach(button=>button.addEventListener("click",()=>{const instance=list.find(i=>i.id===button.dataset.instanceDelete);if(instance)confirmDeleteInstance(instance);}));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-export]").forEach(button=>button.addEventListener("click",()=>{const instance=list.find(i=>i.id===button.dataset.instanceExport);if(instance)void exportInstance(instance);}));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-launch]").forEach(button => button.addEventListener("click",()=>void startInstance(button.dataset.instanceLaunch||"")));
+  grid.querySelectorAll<HTMLButtonElement>("[data-link-pack]").forEach(button=>button.addEventListener("click",()=>{const target=list.find(x=>x.id===button.dataset.linkPack);if(target)linkPackDialog(target);}));
   Object.keys(launchStates).forEach(applyLaunchState);
   fillInstanceSizes();
   grid.querySelectorAll<HTMLElement>("[data-drag-id]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startInstanceDrag(event as PointerEvent,handle.dataset.dragId||""));});
@@ -611,8 +699,57 @@ function renderInstances() {
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-icon]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceIcon); if(i) changeInstanceIcon(i); }));
 }
 
+function linkPackDialog(instance:Instance){
+  type LinkRelease={id:string;label:string;gameVersion:string;loader:string};
+  let results:Pack[]=[];let chosen:Pack|null=null;let releases:LinkRelease[]=[];
+  showModal(`<div class="modal-head"><span class="modal-symbol">⛓</span><button class="icon-button" id="modal-close">×</button></div><h2>Pack verknüpfen</h2><p>Wähle das Modpack auf Modrinth oder CurseForge, aus dem „${esc(instance.name)}“ stammt, und die installierte Version. Danach kann Modhaven nach Updates suchen.</p><form class="link-search" id="link-search-form"><input class="text-field" id="link-query" value="${esc(instance.name)}" placeholder="Modpack suchen …"><button class="button primary" type="submit">Suchen</button></form><div class="link-results" id="link-results"></div><div id="link-version-box" hidden><label class="field-label" for="link-version">Installierte Version</label><select class="text-field" id="link-version"></select></div><div class="modal-actions"><button class="button secondary" id="link-cancel" type="button">Abbrechen</button><button class="button primary" id="link-confirm" type="button" disabled>Verknüpfen</button></div>`);
+  modalHost.querySelector("#modal-close")!.addEventListener("click",closeModal);
+  modalHost.querySelector("#link-cancel")!.addEventListener("click",closeModal);
+  const box=modalHost.querySelector<HTMLElement>("#link-results")!;
+  const confirm=modalHost.querySelector<HTMLButtonElement>("#link-confirm")!;
+  const versionBox=modalHost.querySelector<HTMLElement>("#link-version-box")!;
+  const versionSelect=modalHost.querySelector<HTMLSelectElement>("#link-version")!;
+  const runSearch=async()=>{
+    const query=modalHost.querySelector<HTMLInputElement>("#link-query")!.value.trim();
+    box.textContent="Modpacks werden gesucht …";chosen=null;confirm.disabled=true;versionBox.hidden=true;
+    try{
+      results=(await invoke<Pack[]>("search_packs",{query,version:"",loader:"",curseforgeKey:localStorage.getItem(keyName)||""})).slice(0,12);
+      box.innerHTML=results.length?results.map((p,index)=>`<button type="button" class="link-result" data-link-pick="${index}">${p.icon?`<img src="${esc(p.icon)}" alt="">`:""}<span><strong>${esc(p.title)}</strong><small>${esc(p.source)} · ${esc(p.version)} ${esc(p.loader)}</small></span></button>`).join(""):"Keine Modpacks gefunden";
+      box.querySelectorAll<HTMLButtonElement>("[data-link-pick]").forEach(button=>button.addEventListener("click",async()=>{
+        const pack=results[Number(button.dataset.linkPick)];if(!pack)return;
+        chosen=pack;confirm.disabled=true;
+        box.querySelectorAll(".link-result").forEach(other=>other.classList.toggle("chosen",other===button));
+        versionBox.hidden=false;versionSelect.innerHTML="<option>Lade …</option>";
+        try{
+          releases=await invoke<LinkRelease[]>("get_pack_versions",{pack,curseforgeKey:localStorage.getItem(keyName)||""});
+          if(chosen!==pack)return;
+          versionSelect.innerHTML=releases.map((r,i)=>`<option value="${i}">${esc(r.label)}${r.gameVersion?` · MC ${esc(r.gameVersion)}`:""}</option>`).join("");
+          const preferred=releases.findIndex(r=>r.gameVersion===instance.version);
+          if(preferred>=0)versionSelect.value=String(preferred);
+          confirm.disabled=!releases.length;
+        }catch(error){versionBox.hidden=true;toast(`Versionen konnten nicht geladen werden.`);}
+      }));
+    }catch(error){box.textContent=`Suche fehlgeschlagen: ${error}`;}
+  };
+  modalHost.querySelector("#link-search-form")!.addEventListener("submit",event=>{event.preventDefault();void runSearch();});
+  confirm.addEventListener("click",async()=>{
+    const release=releases[Number(versionSelect.value)];if(!chosen||!release)return;
+    confirm.disabled=true;
+    try{
+      const updated=await invoke<Instance>("link_instance_pack",{instanceId:instance.id,source:chosen.source,projectId:chosen.id,versionId:release.id,versionLabel:release.label});
+      save(instanceName,instances().map(item=>item.id===updated.id?{...item,packSource:updated.packSource,projectId:updated.projectId,packVersionId:updated.packVersionId,packVersionLabel:updated.packVersionLabel}:item));
+      closeModal();toast("Pack wurde verknüpft.");
+      packUpdateStates[instance.id]={status:"loading"};renderInstances();
+      try{const update=await invoke<PackUpdate|null>("check_pack_update",{instanceId:instance.id,curseforgeKey:localStorage.getItem(keyName)||""});packUpdateStates[instance.id]=update?{status:"available",update}:{status:"current"};}
+      catch(error){packUpdateStates[instance.id]={status:"error",error:String(error)};}
+      renderInstances();
+    }catch(error){confirm.disabled=false;toast(`Verknüpfung fehlgeschlagen: ${error}`);}
+  });
+  void runSearch();
+}
+
 async function checkPackUpdates() {
-  const candidates=instances().filter(i=>i.source==="Modrinth"||i.source==="CurseForge");
+  const candidates=instances().filter(i=>["Modrinth","CurseForge"].includes(i.packSource||i.source));
   if(!candidates.length){toast("Es gibt keine installierten Modpacks mit Update-Prüfung.");return;}
   for(const instance of candidates)packUpdateStates[instance.id]=instance.projectId?{status:"loading"}:{status:"untracked"};
   renderInstances();
@@ -814,7 +951,7 @@ function importCandidateForm(c:ImportCandidate){
 async function startInstance(launchId:string){
   launchStates[launchId]={state:"starting",message:"Starte …",percent:null};applyLaunchState(launchId);
   try{await invoke("launch_instance",{instanceId:launchId});}
-  catch(e){delete launchStates[launchId];applyLaunchState(launchId);const message=String(e);if(message.includes("Melde dich zuerst")||message.includes("App-ID")||message.includes("Anmeldung ist abgelaufen")){void openMicrosoftDialog(true);}else toast(message);}
+  catch(e){void invoke("show_window").catch(()=>{});delete launchStates[launchId];applyLaunchState(launchId);const message=String(e);if(message.includes("Melde dich zuerst")||message.includes("App-ID")||message.includes("Anmeldung ist abgelaufen")){void openMicrosoftDialog(true);}else toast(message);}
 }
 
 async function processCliActions(){
@@ -823,7 +960,7 @@ async function processCliActions(){
     if(kind==="import"){await importInstance(value);continue;}
     const wanted=value.trim().toLowerCase();
     const instance=instances().find(i=>i.id===value)||instances().find(i=>i.name.trim().toLowerCase()===wanted);
-    if(!instance){toast(`Instanz „${value}“ wurde nicht gefunden.`);continue;}
+    if(!instance){void invoke("show_window").catch(()=>{});toast(`Instanz „${value}“ wurde nicht gefunden.`);continue;}
     if(kind==="launch"){void startInstance(instance.id);continue;}
     closeModal();activePage="Meine Instanzen";render();
     setTimeout(()=>{const card=document.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(instance.id)}"]`);if(card){card.scrollIntoView({block:"center",behavior:"smooth"});card.classList.add("flash");setTimeout(()=>card.classList.remove("flash"),2600);}},120);
@@ -857,9 +994,10 @@ function requiredJavaMajor(version:string){
 
 async function configureInstance(instance:Instance){
   const required=requiredJavaMajor(instance.version);
-  showModal(`<div class="modal-head"><span class="modal-symbol">⚙</span><button class="icon-button" id="modal-close">×</button></div><h2>Instanz-Einstellungen</h2><p>${esc(instance.name)} · benötigt mindestens Java ${required}. Automatisch nutzt Modhaven zuerst eine passende systemweite Java-Installation und lädt nur bei Bedarf eine eigene Laufzeit.</p><label class="field-label" for="instance-java">Java-Auswahl</label><select class="text-field" id="instance-java"><option value="">Automatisch auswählen</option></select><div class="path-picker java-picker"><span class="inline-note" id="java-selected-path">Automatische Auswahl</span><button class="button secondary" id="java-browse">Java-Datei auswählen</button></div><input id="instance-auto-memory" type="checkbox" hidden><div class="memory-guidance" id="memory-guidance">Erkenne Systemspeicher …</div><div class="form-columns memory-fields"><label><span class="field-label">Maximaler Arbeitsspeicher (GB)</span><input class="text-field" id="instance-max-memory" type="number" min="1" max="64" step="0.5" value="${mbToGb(instance.maxMemoryMb||4096)}"></label></div><div class="display-settings"><label class="field-label" for="instance-display-mode">Anzeigemodus</label><select class="text-field" id="instance-display-mode"><option value="default" ${!instance.displayMode||instance.displayMode==="default"?"selected":""}>Minecraft-Einstellung verwenden</option><option value="fullscreen" ${instance.displayMode==="fullscreen"?"selected":""}>Vollbild</option><option value="windowed" ${instance.displayMode==="windowed"?"selected":""}>Fenstergröße festlegen</option></select><div class="form-columns display-size-fields"><label><span class="field-label">Breite (Pixel)</span><input class="text-field" id="instance-window-width" type="number" min="640" max="7680" step="80" value="${instance.windowWidth||1280}"></label><label><span class="field-label">Höhe (Pixel)</span><input class="text-field" id="instance-window-height" type="number" min="480" max="4320" step="60" value="${instance.windowHeight||720}"></label></div><div class="inline-note">Die feste Fenstergröße gilt nur im Fenstermodus und wird in den Minecraft-Optionen der Instanz gespeichert.</div></div><details class="launch-settings instance-launch-settings"><summary>Startbefehle und Umgebungsvariablen</summary><p class="inline-note">Diese Befehle gelten nur für diese Instanz. Umgebungsvariablen überschreiben globale Werte.</p><label class="field-label" for="instance-pre-command">Vor dem Spielstart</label><textarea class="text-field launch-command-field" id="instance-pre-command" placeholder="Optionaler Befehl">${esc(instance.preCommand||"")}</textarea><label class="field-label" for="instance-post-command">Nach dem Spielende</label><textarea class="text-field launch-command-field" id="instance-post-command" placeholder="Optionaler Befehl">${esc(instance.postCommand||"")}</textarea><label class="field-label" for="instance-java-args">Zusätzliche Java-Argumente</label><input class="text-field" id="instance-java-args" placeholder="Nur für diese Instanz – werden nach den globalen angehängt" value="${esc(instance.javaArgs||"")}" autocomplete="off" spellcheck="false"><label class="field-label" for="instance-wrapper-command">Wrapper für Minecraft</label><input class="text-field" id="instance-wrapper-command" placeholder="Programm und Argumente" value="${esc(instance.wrapperCommand||"")}"><label class="field-label" for="instance-environment">Umgebungsvariablen · eine pro Zeile</label><textarea class="text-field launch-command-field" id="instance-environment" placeholder="NAME=Wert">${esc(environmentVariablesToText(instance.environmentVariables))}</textarea><div class="inline-note">Befehle laufen mit deinen Benutzerrechten. Nur vertrauenswürdige Befehle eintragen.</div></details><label class="auto-memory-option"><input id="instance-sync-options" type="checkbox" ${instance.syncOptions?"checked":""}><span><strong>Minecraft-Einstellungen abgleichen</strong><small>Übernimmt die unter Einstellungen gewählten Optionen (z. B. Steuerung, Grafik) aus anderen Instanzen und gibt eigene Änderungen nach dem Spielen weiter.</small></span></label><div class="instance-manage"><span class="field-label">Instanz verwalten</span><label class="field-label" for="manage-group">Gruppe</label><input class="text-field" id="manage-group" list="manage-group-list" placeholder="Keine Gruppe" value="${esc(groupOf(instance.id))}"><datalist id="manage-group-list">${[...new Set(Object.values(groupMap()))].map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist><div class="manage-buttons"><button class="button secondary" id="manage-folder">Ordner öffnen</button><button class="button secondary" id="manage-shortcut" title="Legt auf dem Desktop eine Verknüpfung an, die diese Instanz direkt startet">Desktop-Verknüpfung</button><button class="button secondary" id="manage-export">Exportieren</button><button class="button secondary danger" id="manage-delete">Löschen</button></div></div><div class="inline-note">Die Einstellungen gelten nur für diese Instanz.</div><div class="modal-actions"><button class="button quiet" id="instance-settings-cancel">Abbrechen</button><button class="button primary" id="instance-settings-save">Speichern</button></div>`);
+  showModal(`<div class="modal-head"><span class="modal-symbol">⚙</span><button class="icon-button" id="modal-close">×</button></div><h2>Instanz-Einstellungen</h2><p>${esc(instance.name)} · benötigt mindestens Java ${required}. Automatisch nutzt Modhaven zuerst eine passende systemweite Java-Installation und lädt nur bei Bedarf eine eigene Laufzeit.</p><label class="field-label" for="instance-java">Java-Auswahl</label><select class="text-field" id="instance-java"><option value="">Automatisch auswählen</option></select><div class="path-picker java-picker"><span class="inline-note" id="java-selected-path">Automatische Auswahl</span><button class="button secondary" id="java-browse">Java-Datei auswählen</button></div><input id="instance-auto-memory" type="checkbox" hidden><div class="memory-guidance" id="memory-guidance">Erkenne Systemspeicher …</div><div class="form-columns memory-fields"><label><span class="field-label">Maximaler Arbeitsspeicher (GB)</span><input class="text-field" id="instance-max-memory" type="number" min="1" max="64" step="0.5" value="${mbToGb(instance.maxMemoryMb||4096)}"></label></div><div class="display-settings"><label class="field-label" for="instance-display-mode">Anzeigemodus</label><select class="text-field" id="instance-display-mode"><option value="default" ${!instance.displayMode||instance.displayMode==="default"?"selected":""}>Minecraft-Einstellung verwenden</option><option value="fullscreen" ${instance.displayMode==="fullscreen"?"selected":""}>Vollbild</option><option value="windowed" ${instance.displayMode==="windowed"?"selected":""}>Fenstergröße festlegen</option></select><div class="form-columns display-size-fields"><label><span class="field-label">Breite (Pixel)</span><input class="text-field" id="instance-window-width" type="number" min="640" max="7680" step="80" value="${instance.windowWidth||1280}"></label><label><span class="field-label">Höhe (Pixel)</span><input class="text-field" id="instance-window-height" type="number" min="480" max="4320" step="60" value="${instance.windowHeight||720}"></label></div><div class="inline-note">Die feste Fenstergröße gilt nur im Fenstermodus und wird in den Minecraft-Optionen der Instanz gespeichert.</div></div><details class="launch-settings instance-launch-settings"><summary>Startbefehle und Umgebungsvariablen</summary><p class="inline-note">Diese Befehle gelten nur für diese Instanz. Umgebungsvariablen überschreiben globale Werte.</p><label class="field-label" for="instance-pre-command">Vor dem Spielstart</label><textarea class="text-field launch-command-field" id="instance-pre-command" placeholder="Optionaler Befehl">${esc(instance.preCommand||"")}</textarea><label class="field-label" for="instance-post-command">Nach dem Spielende</label><textarea class="text-field launch-command-field" id="instance-post-command" placeholder="Optionaler Befehl">${esc(instance.postCommand||"")}</textarea><label class="field-label" for="instance-java-args">Zusätzliche Java-Argumente</label><input class="text-field" id="instance-java-args" placeholder="Nur für diese Instanz – werden nach den globalen angehängt" value="${esc(instance.javaArgs||"")}" autocomplete="off" spellcheck="false"><label class="field-label" for="instance-wrapper-command">Wrapper für Minecraft</label><input class="text-field" id="instance-wrapper-command" placeholder="Programm und Argumente" value="${esc(instance.wrapperCommand||"")}"><label class="field-label" for="instance-environment">Umgebungsvariablen · eine pro Zeile</label><textarea class="text-field launch-command-field" id="instance-environment" placeholder="NAME=Wert">${esc(environmentVariablesToText(instance.environmentVariables))}</textarea><div class="inline-note">Befehle laufen mit deinen Benutzerrechten. Nur vertrauenswürdige Befehle eintragen.</div></details><label class="auto-memory-option"><input id="instance-sync-options" type="checkbox" ${instance.syncOptions?"checked":""}><span><strong>Minecraft-Einstellungen abgleichen</strong><small>Übernimmt die unter Einstellungen gewählten Optionen (z. B. Steuerung, Grafik) aus anderen Instanzen und gibt eigene Änderungen nach dem Spielen weiter.</small></span></label><div class="instance-manage"><span class="field-label">Instanz verwalten</span><label class="field-label" for="manage-group">Gruppe</label><input class="text-field" id="manage-group" list="manage-group-list" placeholder="Keine Gruppe" value="${esc(groupOf(instance.id))}"><datalist id="manage-group-list">${[...new Set(Object.values(groupMap()))].map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist><div class="manage-buttons"><button class="button secondary" id="manage-folder">Ordner öffnen</button><button class="button secondary" id="manage-shortcut" title="Legt auf dem Desktop eine Verknüpfung an, die diese Instanz direkt startet">Desktop-Verknüpfung</button><button class="button secondary" id="manage-link" title="Optional: Verbindet die Instanz mit einem Modpack auf Modrinth oder CurseForge, damit nach Updates gesucht werden kann.">Modpack verknüpfen</button><button class="button secondary" id="manage-export">Exportieren</button><button class="button secondary danger" id="manage-delete">Löschen</button></div></div><div class="inline-note">Die Einstellungen gelten nur für diese Instanz.</div><div class="modal-actions"><button class="button quiet" id="instance-settings-cancel">Abbrechen</button><button class="button primary" id="instance-settings-save">Speichern</button></div>`);
   modalHost.querySelector("#modal-close")!.addEventListener("click",closeModal);
   modalHost.querySelector("#instance-settings-cancel")!.addEventListener("click",closeModal);
+  modalHost.querySelector("#manage-link")!.addEventListener("click",()=>linkPackDialog(instance));
   modalHost.querySelector("#manage-shortcut")!.addEventListener("click",async()=>{try{const path=await invoke<string>("create_instance_shortcut",{instanceId:instance.id,instanceName:instance.name});toast(`Verknüpfung erstellt: ${path}`);}catch(error){toast(`Verknüpfung konnte nicht erstellt werden: ${error}`);}});
   modalHost.querySelector("#manage-folder")!.addEventListener("click",()=>void invoke("open_instance_folder",{instanceId:instance.id}).catch(error=>toast(String(error))));
   modalHost.querySelector("#manage-export")!.addEventListener("click",()=>{closeModal();void exportInstance(instance);});
@@ -1356,10 +1494,13 @@ function install(pack: Pack, preferredRelease = "") {
   });
 }
 
+let startOnDiscover=false;
 if (localStorage.getItem("modhaven.returnFromProvider") === "1") {
+  startOnDiscover=true;
   localStorage.removeItem("modhaven.returnFromProvider");
   window.history.replaceState({}, "", "/");
 }
+if(instances().length&&!startOnDiscover)activePage="Meine Instanzen";
 render();
 void invoke("set_close_to_tray",{enabled:localStorage.getItem("modhaven-close-to-tray")!=="0"}).catch(()=>{});
 void invoke("set_tray_language",{lang:currentLang()}).catch(()=>{});

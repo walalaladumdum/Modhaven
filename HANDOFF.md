@@ -1,6 +1,6 @@
 # Modhaven – Übergabe für eine andere KI
 
-Stand: 16. Dezember 2026
+Stand: 17. Dezember 2026
 
 Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen
 
@@ -73,10 +73,18 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - **Sprachen (Deutsch/Englisch):** `src/i18n.ts` übersetzt zur Laufzeit per DOM-Overlay (MutationObserver); deutscher Quelltext bleibt im Code, Wörterbuch `src/i18n-en.ts` (Schlüssel deutsch mit `{}`-Platzhaltern, Werte englisch mit `{0}`, `{1}`). Sprache: localStorage `modhaven-language` (auto/de/en), auto = Systemsprache. Dialogtitel über `tr()`. Backend-Texte (Fehler, Status) kommen als Strings und werden im Frontend übersetzt; `UI_LANG`/`ui_german()` nur für `--help`, Discord-Text und Tray (`set_tray_language`). Der Log bleibt deutsch. Neue Texte: Eintrag in `i18n-en.ts` ergänzen, sonst bleibt der Text deutsch. NSIS-Installer: Deutsch + Englisch.
 - **Icon:** neues App-Icon (isometrischer Grasblock, eigene Zeichnung) in `src-tauri/icons`; Seitenleisten-Logo als Inline-SVG. Installer-Dateiname: `Modhaven-Setup-User.exe`.
 
+### Seit dem 16. Dezember ergänzt (Skripte 54–58)
+
+- **Stilles Starten:** Das Hauptfenster ist in `tauri.conf.json` `visible: false`; `setup` zeigt es, außer bei `--launch` (ohne `--show`/`--import`) mit eingeschaltetem „Modhaven beim Spielen ausblenden“ (`quiet_launch`). Bei Fehlern/nicht gefundener Instanz zeigt das Frontend es über `show_window` wieder.
+- **Start-Lag:** Mod-Erkennung (`identifyAllMods`) startet erst nach 8 s und höchstens einmal pro Instanz und Tag (localStorage `modhaven.identified`), Größenberechnung läuft nacheinander (`sizeQueue`). Startseite ist „Meine Instanzen“, wenn Instanzen existieren (außer bei Rückkehr von einer Anbieterseite).
+- **Pack verknüpfen:** `InstanceInfo.pack_source`; beim Import liest `read_pack_link` die CurseForge-App (`minecraftinstance.json`: `installedModpack`/`projectID`/`fileID`, Format nicht an echten Dateien geprüft) und ältere Modrinth-Profile (`profile.json` → `linked_data`). Manuell über Instanz-Einstellungen → „Modpack verknüpfen“ (`linkPackDialog`, Befehl `link_instance_pack`). Die Update-Prüfung betrifft nur Instanzen mit Modpack-Daten; Imports ohne Daten (z. B. selbst erstellte) werden übersprungen.
+- **Skin-Bibliothek:** lokale PNGs in `<Config>/skins/` mit `library.json` (`skin_library_*`-Befehle, Anlegen über `upload_minecraft_skin`); Karten mit festen 3D-Vorschauen (`createSkinViewer(canvas,{still:true})`), Modell wird per Bild erkannt (`detectSlim`). Cape-Galerie mit Vorschau (`drawCapeThumb`), Klick legt das Cape direkt an bzw. blendet es aus. Dropdown und Knöpfe der alten Cape-Steuerung sind nur noch per CSS versteckt (Handler bleiben).
+- Compiler-Warnungen `mods_dir`/`system_memory` entfernt.
+
 ## Git- und Arbeitsbaumstatus
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
-- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 (siehe oben) im nächsten Commit; diese hat der Nutzer nur teilweise getestet (Windows-Verhalten von Stoppen, Discord, Abgleich und Verknüpfung ungeprüft). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
+- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 im darauffolgenden Commit (vom Nutzer getestet: „funktioniert soweit alles“). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
 - Zurückgestellt: GitHub-Actions-Releases (Windows + Linux deb/rpm/AppImage), PKGBUILD, Konsolen-Wrapper `modhaven.com`, helles Theme.
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).

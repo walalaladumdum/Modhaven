@@ -48,6 +48,9 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Use the interface in German or English. The language follows the system language (German system → German, otherwise English) and can be changed in Settings → Design. Translations live in `src/i18n-en.ts` (German text → English; `{}` marks a placeholder in the key, `{0}`, `{1}` … in the value).
 - Optionally sync selected Minecraft options (controls, graphics, sound, language, server list) between instances.
 - Optionally show a Discord Rich Presence ("Playing <instance>") while Minecraft runs (off by default).
+- Start a modpack through a shortcut or `--launch` without the window flashing up (when "hide Modhaven while playing" is on).
+- Keep several skins in a local library with fixed 3D previews, apply one with a click, and equip capes from a preview gallery.
+- Link an instance to a Modrinth/CurseForge modpack (automatic for CurseForge-app imports) so modpack updates can be checked.
 - Write a log (`modhaven.log`) with detailed start information and open its folder from the log page.
 
 Some provider features require API credentials configured by the user in **Settings**. CurseForge search and downloads require a CurseForge API key.
