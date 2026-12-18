@@ -163,7 +163,8 @@ fn total_physical_memory_bytes() -> Option<u64> {
 
 #[cfg(target_os = "linux")]
 fn total_physical_memory_bytes() -> Option<u64> {
-    let line = fs::read_to_string("/proc/meminfo").ok()?.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let meminfo = fs::read_to_string("/proc/meminfo").ok()?;
+    let line = meminfo.lines().find(|line| line.starts_with("MemTotal:"))?;
     line.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(1024)
 }
 

@@ -89,6 +89,10 @@ The `release/` folder then contains `Modhaven-Setup-User.exe` (per user), `Modha
 
 Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 
+### Publishing a release
+
+Pushing a tag such as `v0.1.0` starts the GitHub Actions workflow `.github/workflows/release.yml`. It builds on Windows (user installer, system installer, portable ZIP) and Linux (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`) and creates a **draft** release with all files; review it on GitHub and publish it. The version number lives in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` and must be raised in all three before tagging. The Windows installers are not code-signed, so Windows SmartScreen shows an "unknown publisher" warning.
+
 ## Microsoft sign-in
 
 The launcher uses Microsoft's device-code sign-in flow, followed by Xbox Live, XSTS, and Minecraft Services authentication. Refresh tokens are stored in the operating system's credential store.

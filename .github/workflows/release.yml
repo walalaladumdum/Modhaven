@@ -1,0 +1,96 @@
+name: Release
+
+# Startet, sobald ein Tag wie v0.1.0 gepusht wird (oder von Hand über "Run workflow").
+# Ergebnis: ein Release-ENTWURF mit allen Paketen, den du prüfst und dann veröffentlichst.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      # Baut Benutzer-Installer, System-Installer und die portable ZIP nach release/
+      - run: pnpm installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            release/Modhaven-Setup-User.exe
+            release/Modhaven-Setup-System.exe
+            release/Modhaven-Portable.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systempakete installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential file patchelf rpm \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libxdo-dev libgtk-3-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --bundles deb,rpm,appimage
+      - name: Pakete einsammeln
+        run: |
+          mkdir -p release/Modhaven-Linux-x64
+          cp src-tauri/target/release/bundle/deb/*.deb release/
+          cp src-tauri/target/release/bundle/rpm/*.rpm release/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage release/
+          cp src-tauri/target/release/modhaven release/Modhaven-Linux-x64/modhaven
+          cp LICENSE release/Modhaven-Linux-x64/LICENSE
+          tar -czf release/Modhaven-Linux-x64.tar.gz -C release Modhaven-Linux-x64
+          rm -rf release/Modhaven-Linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            release/*.deb
+            release/*.rpm
+            release/*.AppImage
+            release/*.tar.gz
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Release-Entwurf anlegen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: artifacts/*

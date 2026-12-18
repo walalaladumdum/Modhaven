@@ -36,6 +36,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "Modhaven",
+    "category": "Game",
+    "license": "MIT",
+    "shortDescription": "Minecraft modpack launcher for CurseForge and Modrinth",
+    "longDescription": "Modhaven finds modpacks on CurseForge and Modrinth, manages them as separate instances and starts Minecraft: Java Edition with your Microsoft account.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
