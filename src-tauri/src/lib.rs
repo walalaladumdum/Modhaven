@@ -2234,7 +2234,9 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
                     }
                 };
                 log_info(&app, format!("Mojang-Runtime-Name: {runtime_name}"));
-                let runtime_root = data_dir(&app)?.join("runtimes");
+                // Java liegt im selben Ordner wie "instances" und "shared":
+                // <Speicherort>/runtime/<java-name>-<plattform>/bin/... (z. B. java-runtime-delta-windows-x64)
+                let runtime_root = shared_dir.parent().map(Path::to_path_buf).unwrap_or_else(|| shared_dir.clone());
                 log_info(&app, format!("Runtime-Zielordner: {}", runtime_root.display()));
                 let path = mc_launcher_core::runtime::get_executable_path(&runtime_name, &runtime_root);
                 if path.as_ref().is_none_or(|p| !p.is_file()) {
@@ -2247,7 +2249,18 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
                     }
                     log_info(&app, "Runtime-Download abgeschlossen");
                 } else {
-                    log_info(&app, "Runtime war bereits vorhanden");
+                    match mc_launcher_core::runtime::is_runtime_outdated(&runtime_name, &runtime_root) {
+                        Some(true) => {
+                            emit_launch_state(&app, id, "starting", "Schritt 3/5: Java wird aktualisiert …", None);
+                            log_info(&app, "Es gibt eine neuere Java-Laufzeit von Mojang – Update startet jetzt …");
+                            match mc_launcher_core::runtime::install_jvm_runtime(&runtime_name, &runtime_root, &mc_launcher_core::types::CallbackDict::default()) {
+                                Ok(()) => log_info(&app, "Java-Update abgeschlossen"),
+                                Err(e) => log_info(&app, format!("Java-Update fehlgeschlagen, die vorhandene Laufzeit wird weiter verwendet: {e}")),
+                            }
+                        }
+                        Some(false) => log_info(&app, "Runtime war bereits vorhanden und ist aktuell"),
+                        None => log_info(&app, "Runtime war bereits vorhanden (Aktualisierungsprüfung nicht möglich)"),
+                    }
                 }
                 mc_launcher_core::runtime::get_executable_path(&runtime_name, &runtime_root).ok_or_else(|| {
                     let msg = format!("Die verwaltete Java-{java_major}-Laufzeit wurde installiert, aber ihre Startdatei fehlt.");

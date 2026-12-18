@@ -98,7 +98,13 @@ pub fn download_file(
         let mut compressed = Vec::new();
         let mut response = response;
         response.read_to_end(&mut compressed)?;
-        lzma_rs::xz_decompress(&mut BufReader::new(compressed.as_slice()), &mut file)?;
+        // Mojang liefert die Java-Laufzeit im alten LZMA-Format (.lzma), nicht als .xz.
+        let mut reader = BufReader::new(compressed.as_slice());
+        if compressed.starts_with(&[0xFD, b'7', b'z', b'X', b'Z', 0x00]) {
+            lzma_rs::xz_decompress(&mut reader, &mut file)?;
+        } else {
+            lzma_rs::lzma_decompress(&mut reader, &mut file)?;
+        }
     } else {
         io::copy(&mut response, &mut file)?;
     }

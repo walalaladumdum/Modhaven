@@ -659,6 +659,7 @@ export const en: Record<string, string> = {
  "Schritt 2/5: Minecraft-Dateien werden geprüft …": "Step 2/5: Checking Minecraft files …",
  "Schritt 3/5: Java wird gesucht …": "Step 3/5: Looking for Java …",
  "Schritt 3/5: Java wird heruntergeladen (kann einige Minuten dauern) …": "Step 3/5: Downloading Java (may take a few minutes) …",
+ "Schritt 3/5: Java wird aktualisiert …": "Step 3/5: Updating Java …",
  "Schritt 4/5: Modloader und Bibliotheken werden installiert …": "Step 4/5: Installing modloader and libraries …",
  "Schritt 5/5: Minecraft wird gestartet …": "Step 5/5: Starting Minecraft …",
  "Skin konnte nicht hochgeladen werden: {}": "Skin could not be uploaded: {0}",

@@ -60,6 +60,64 @@ pub fn get_jvm_runtimes() -> Result<Vec<String>, Box<dyn std::error::Error>> {
     }
 }
 
+/// Ordner einer installierten Java-Laufzeit: `<dir>/runtime/<name>-<plattform>`
+/// (z. B. `runtime/java-runtime-delta-windows-x64`), darin direkt `bin/`, `lib/` usw.
+fn runtime_dir(minecraft_directory: &Path, jvm_version: &str) -> PathBuf {
+    minecraft_directory
+        .join("runtime")
+        .join(format!("{}-{}", jvm_version, get_jvm_platform_string()))
+}
+
+/// Prüft, ob die installierte Java-Laufzeit älter ist als die aktuelle bei Mojang.
+/// `Some(true)` = Update nötig (oder Installation unvollständig), `Some(false)` = aktuell,
+/// `None` = Mojang nicht erreichbar (dann einfach die vorhandene Laufzeit weiter nutzen).
+/// Die Abfrage läuft höchstens alle 12 Stunden pro Laufzeit.
+pub fn is_runtime_outdated(
+    jvm_version: &str,
+    minecraft_directory: impl AsRef<Path>,
+) -> Option<bool> {
+    let dir = runtime_dir(minecraft_directory.as_ref(), jvm_version);
+    // Die .version-Datei wird erst ganz am Ende der Installation geschrieben:
+    // Fehlt sie, war die Installation unvollständig.
+    let installed = match fs::read_to_string(dir.join(".version")) {
+        Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+        _ => return Some(true),
+    };
+    let marker = dir.join(".last-check");
+    if let Some(age) = marker
+        .metadata()
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+    {
+        if age < std::time::Duration::from_secs(12 * 3600) {
+            return Some(false);
+        }
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .ok()?;
+    let manifest: RuntimeListJson = client
+        .get(JVM_MANIFEST_URL)
+        .header(header::USER_AGENT, get_user_agent())
+        .send()
+        .ok()?
+        .json()
+        .ok()?;
+    let latest = manifest
+        .get(&get_jvm_platform_string())?
+        .get(jvm_version)?
+        .first()?
+        .version
+        .get("name")?
+        .clone();
+    if latest == installed {
+        let _ = fs::write(&marker, b"");
+    }
+    Some(latest != installed)
+}
+
 pub fn get_installed_jvm_runtimes(minecraft_directory: impl AsRef<Path>) -> Vec<String> {
     let runtime_dir = minecraft_directory.as_ref().join("runtime");
     match fs::read_dir(runtime_dir) {
@@ -116,12 +174,7 @@ pub fn install_jvm_runtime(
         .header(header::USER_AGENT, get_user_agent())
         .send()?
         .json()?;
-    let base_path = minecraft_directory
-        .as_ref()
-        .join("runtime")
-        .join(jvm_version)
-        .join(&platform_string)
-        .join(jvm_version);
+    let base_path = runtime_dir(minecraft_directory.as_ref(), jvm_version);
 
     // Download all files of the runtime
     if let Some(set_max) = callback.set_max {
@@ -187,12 +240,7 @@ pub fn install_jvm_runtime(
         }
     }
     // Create the .version file
-    let version_path = minecraft_directory
-        .as_ref()
-        .join("runtime")
-        .join(jvm_version)
-        .join(&platform_string)
-        .join(".version");
+    let version_path = base_path.join(".version");
     check_path_inside_minecraft_directory(&minecraft_directory, &version_path)?;
     let mut version_file = fs::File::create(&version_path)?;
     version_file.write_all(
@@ -208,12 +256,7 @@ pub fn install_jvm_runtime(
     )?;
 
     // Write the .sha1 file
-    let sha1_path = minecraft_directory
-        .as_ref()
-        .join("runtime")
-        .join(jvm_version)
-        .join(platform_string)
-        .join(format!("{}.sha1", jvm_version));
+    let sha1_path = base_path.join(format!("{}.sha1", jvm_version));
     check_path_inside_minecraft_directory(&minecraft_directory, &sha1_path)?;
     let mut sha1_file = fs::File::create(&sha1_path)?;
     for file in file_list {
@@ -229,12 +272,7 @@ pub fn get_executable_path(
     jvm_version: &str,
     minecraft_directory: impl AsRef<Path>,
 ) -> Option<PathBuf> {
-    let java_path = minecraft_directory
-        .as_ref()
-        .join("runtime")
-        .join(jvm_version)
-        .join(get_jvm_platform_string())
-        .join(jvm_version)
+    let java_path = runtime_dir(minecraft_directory.as_ref(), jvm_version)
         .join("bin")
         .join("java");
 
@@ -247,12 +285,7 @@ pub fn get_executable_path(
         return Some(java_exe_path);
     }
 
-    let java_alternate_path = minecraft_directory
-        .as_ref()
-        .join("runtime")
-        .join(jvm_version)
-        .join(get_jvm_platform_string())
-        .join(jvm_version)
+    let java_alternate_path = runtime_dir(minecraft_directory.as_ref(), jvm_version)
         .join("jre.bundle")
         .join("Contents")
         .join("Home")

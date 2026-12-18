@@ -1,6 +1,6 @@
 # Modhaven – Übergabe für eine andere KI
 
-Stand: 17. Dezember 2026
+Stand: 18. Dezember 2026
 
 Diese Datei beschreibt Modhaven und den aktuellen Entwicklungsstand. Vor Codeänderungen zuerst den Arbeitsbaum prüfen
 
@@ -29,7 +29,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - Pack-Updates prüfen, ohne sie automatisch anzuwenden.
 - `.mrpack`- und CurseForge-`.zip`-Import sowie Export in Modrinth-/CurseForge-Formate; zusätzlich Modhaven-Archivformat.
 - Instanzen umbenennen, optional auch den Ordnernamen ändern, Icons per Klick auswählen und Speicherordner verschieben oder scannen/wiederverbinden.
-- Datenordner kann auf ein anderes Laufwerk gelegt und unter Windows/Linux geteilt werden. App-Konfiguration, Tokens und verwaltete Java-Laufzeiten bleiben betriebssystemspezifisch.
+- Datenordner kann auf ein anderes Laufwerk gelegt und unter Windows/Linux geteilt werden. App-Konfiguration und Tokens bleiben betriebssystemspezifisch; die verwaltete Java-Laufzeit liegt im Speicherort.
 - Globale und instanzbezogene Vor-/Nachbefehle, Wrapper und Umgebungsvariablen. Instanz-Wrapper überschreibt den globalen Wrapper, wenn er gesetzt ist; ein leeres Instanzfeld übernimmt den globalen. Vorbefehle laufen global, dann für die Instanz; Nachbefehle laufen zuerst für die Instanz, dann global. Umgebungsvariablen der Instanz überschreiben globale Werte; Modhaven-Kontextvariablen werden danach gesetzt.
 - Arbeitsspeicher wird pro Instanz manuell in GB eingestellt (die frühere automatische Zuweisung wurde entfernt). Beim Installieren eines Packs wird die Autorenempfehlung (`recommendedRam`) als Maximalwert übernommen, begrenzt durch das sichere Systemmaximum; höhere Nutzerwerte werden nicht gesenkt.
 - Pro Instanz einstellbar: Minecraft-Anzeigemodus, Vollbild oder feste Fenstergröße. Diese Werte werden in `.minecraft/options.txt` geschrieben.
@@ -81,10 +81,16 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - **Skin-Bibliothek:** lokale PNGs in `<Config>/skins/` mit `library.json` (`skin_library_*`-Befehle, Anlegen über `upload_minecraft_skin`); Karten mit festen 3D-Vorschauen (`createSkinViewer(canvas,{still:true})`), Modell wird per Bild erkannt (`detectSlim`). Cape-Galerie mit Vorschau (`drawCapeThumb`), Klick legt das Cape direkt an bzw. blendet es aus. Dropdown und Knöpfe der alten Cape-Steuerung sind nur noch per CSS versteckt (Handler bleiben).
 - Compiler-Warnungen `mods_dir`/`system_memory` entfernt.
 
+### Seit dem 17. Dezember ergänzt (Skripte 59–62)
+
+- **Java-Download repariert (59):** Mojangs Runtime-Dateien (`lzma`-Variante) sind altes LZMA, kein XZ. `download_file` in `vendor/mc-launcher-core/src/utils/helper.rs` wählt den Decoder am Dateikopf (`FD 37 7A 58 5A 00` = XZ, sonst `lzma_decompress`). Vorher: „Invalid XZ magic“, wenn kein System-Java gefunden wurde.
+- **Java-Ordner (61):** Verwaltete Laufzeit liegt flach in `<Speicherort>/runtime/<mojang-name>-<plattform>/` (z. B. `java-runtime-delta-windows-x64`, darin `bin/`, `.version`, `<name>.sha1`), also neben `instances` und `shared`, nicht mehr in AppData. `runtime_dir()` in `vendor/mc-launcher-core/src/runtime/mod.rs`; der Name kommt aus `javaVersion.component` der Versions-JSON. Skript 60 war eine Vorstufe und wird von 61 ersetzt.
+- **Java-Abgleich (62):** `is_runtime_outdated` vergleicht die `.version`-Datei mit dem Manifest-Stand bei Mojang (höchstens alle 12 h, Marker `.last-check`, 8 s Timeout). Fehlende `.version` = unvollständige Installation → neu laden. Bei Netzfehler oder fehlgeschlagenem Update wird die vorhandene Laufzeit weiter benutzt. Ein manuell gesetztes oder gefundenes System-Java (z. B. Modrinth) bleibt unberührt. Der Nutzer hat bestätigt, dass die Laufzeit im neuen Ordner landet; der Update-Pfad selbst wurde noch nicht auf echtem Windows ausgelöst.
+
 ## Git- und Arbeitsbaumstatus
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
-- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 im darauffolgenden Commit (vom Nutzer getestet: „funktioniert soweit alles“). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
+- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 in `548e6e6` (vom Nutzer getestet: „funktioniert soweit alles“), die Skripte 59, 61 und 62 im darauffolgenden Commit (Java-Download im Speicherort funktioniert laut Nutzer). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
 - Zurückgestellt: GitHub-Actions-Releases (Windows + Linux deb/rpm/AppImage), PKGBUILD, Konsolen-Wrapper `modhaven.com`, helles Theme.
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).
