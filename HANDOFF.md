@@ -16,7 +16,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - Frontend prüfen/bauen: `pnpm build`.
 - Rust prüfen: `cargo check --offline --manifest-path src-tauri/Cargo.toml -j 1`.
 - Release erstellen: `pnpm tauri build` (nur Benutzer-Installer) oder `pnpm installers` (Benutzer-Installer, System-Installer und portable ZIP im Ordner `release/`).
-- Windows ist der bisherige Build-Zielzustand. Linux/macOS sind noch nicht verifiziert.
+- Windows ist der bisherige Build-Zielzustand und wird vom Nutzer getestet. Linux kompiliert und wird über GitHub Actions als `.deb`/`.rpm`/`.AppImage`/`.tar.gz` gebaut, ist aber noch nie gestartet worden; macOS ist nicht verifiziert.
 
 ## Bereits umgesetzte Funktionen
 
@@ -40,7 +40,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 
 - Microsoft Device Code Login, Token-Erneuerung und Speicherung des Refresh-Tokens im Betriebssystem-Schlüsselspeicher.
 - Der frühere Knopf „Verbindung testen“ wurde entfernt (der Backend-Befehl `test_microsoft_login` existiert noch).
-- Skin-PNG für Steve/Alex hochladen; vorhandene Minecraft-Capes aktivieren oder ausblenden. Eigene Capes können nicht hochgeladen werden.
+- Skin-PNG hochladen (Steve/Alex-Modell wird in der Skin-Bibliothek automatisch aus dem Bild erkannt, im alten Bereich oben wählbar); vorhandene Minecraft-Capes aktivieren oder ausblenden. Eigene Capes können nicht hochgeladen werden.
 - CurseForge-Downloads beachten Verfügbarkeit und Dritthersteller-Downloadbeschränkungen. Blockierte Dateien nicht über alternative Quellen oder durch Umgehung laden.
 - CurseForge API-Key kann in den Einstellungen eingetragen werden. Die Microsoft Client-ID ist als Konstante im Backend hinterlegt.
 
@@ -97,16 +97,15 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 ## Git- und Arbeitsbaumstatus
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
-- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 in `548e6e6` (vom Nutzer getestet: „funktioniert soweit alles“), die Skripte 59, 61 und 62 in `ac2e5a7` (Java-Download im Speicherort funktioniert laut Nutzer), Skript 63 (Release-Automatik) im darauffolgenden Commit (Nutzer: „passt alles“). Beides hat der Nutzer lokal getestet. Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
+- Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 in `548e6e6` (vom Nutzer getestet: „funktioniert soweit alles“), die Skripte 59, 61 und 62 in `ac2e5a7` (Java-Download im Speicherort funktioniert laut Nutzer), Skript 63 (Release-Automatik) im darauffolgenden Commit (Nutzer: „passt alles“). Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
 - Zurückgestellt: PKGBUILD (braucht die Prüfsumme des veröffentlichten Releases, also erst nach dem ersten Release). Konsolen-Wrapper `modhaven.com` und helles Theme wurden vom Nutzer verworfen.
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).
 
 ## Verifikation und bekannte offene Punkte
 
-- Für den Commit `9b03512` waren `pnpm build`, `cargo check` und `git diff --check` erfolgreich.
-- Die danach hinzugekommenen, uncommitteten Log-/Java-Änderungen wurden beim letzten Stand **nicht von uns manuell in der GUI getestet**. Erst nach Prüfung dieser Änderungen erneut `pnpm build` und `cargo check` ausführen.
-- Der Release-Build hatte zuvor lange beim optimierten Rust-Build/Linken gedauert und wurde in einer früheren Sitzung abgebrochen. Nicht behaupten, dass eine aktuelle Release-EXE erstellt wurde, ohne Zeitstempel/Inhalt zu prüfen.
+- Für den Stand nach Skript 63 waren `tsc`, `cargo check` (auch unter Linux) und ein Linux-Release-Kompilieren erfolgreich; der Nutzer hat die Skripte 54–63 unter Windows getestet. Vor weiteren Änderungen erneut `pnpm build` und `cargo check` ausführen.
+- Release-Pakete entstehen über GitHub Actions (Tag `v*`, noch nie gelaufen) oder lokal mit `pnpm installers`. Nicht behaupten, dass eine aktuelle Release-EXE existiert, ohne Zeitstempel/Inhalt zu prüfen.
 - Fenstergröße und Vollbild über Minecrafts `options.txt`, das Wiederanzeigen des versteckten Tauri-Fensters und die Spielzeit sollten in einem echten Minecraft-Start noch praktisch geprüft werden.
 - Spielzeit wird erst nach Prozessende geschrieben. Wird Modhaven während der laufenden Sitzung beendet, kann die aktuelle Sitzung ungezählt bleiben. Bei Wrappern muss geprüft werden, ob die Laufzeit dem Minecraft-Prozess und nicht nur einem kurzlebigen Launcher-Prozess entspricht.
 - Der Nutzer berichtete früher den Microsoft-Fehler `HTTP 403 Forbidden: Invalid app registration` und reichte eine Anfrage zur Prüfung der Minecraft-App-ID ein. Später funktionierte die Anmeldung in Modhaven zeitweise, aber beim GitHub-Push war der gespeicherte `gh`-Token ungültig. Microsoft- und GitHub-Status jeweils frisch prüfen, statt ältere Meldungen als aktuellen Zustand anzunehmen.

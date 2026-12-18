@@ -30,7 +30,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Show per-instance size and pack statistics; delete instances including their data.
 - Import instances from other launchers (bulk import, icons, open folder).
 - Sign in with a Microsoft account, check the account connection, and launch Minecraft.
-- Upload a Java Edition skin with the Steve or Alex model, and equip or hide capes already owned by the account.
+- Upload a Java Edition skin (the Steve/Alex model is detected from the image in the skin library), and equip or hide capes already owned by the account.
 - Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Fehlende Mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name) and copies them into the instance.
 - Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
 - Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
@@ -62,7 +62,7 @@ Some provider features require API credentials configured by the user in **Setti
 - Rust and Cargo
 - Tauri's native build prerequisites for your operating system
 
-See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. This repository has currently been built for Windows; macOS and Linux builds have not yet been verified.
+See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. This repository is developed and tested on Windows. Linux packages are built by GitHub Actions but have not been run yet; macOS builds have not been verified.
 
 ## Develop
 
