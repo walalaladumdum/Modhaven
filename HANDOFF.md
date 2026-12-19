@@ -106,7 +106,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 
 - Branch: `master`; Remote: `https://github.com/walalaladumdum/Modhaven.git`.
 - Der große Block aus Start-, Mod-, Oberflächen- und Verteilungsänderungen ist in `80f956f` gepusht; die Änderungen vom 13./14. Dezember in `325e12a`, die Skripte 39–53 in `a93c762`, die Skripte 54–58 in `548e6e6` (vom Nutzer getestet: „funktioniert soweit alles“), die Skripte 59, 61 und 62 in `ac2e5a7` (Java-Download im Speicherort funktioniert laut Nutzer), Skript 63 (Release-Automatik) in `8730085`, die Skripte 64–68 im darauffolgenden Commit (Nutzer: „passt alles“ unter Windows). Claude kann jetzt selbst committen und pushen, und zwar nur auf Wunsch des Nutzers und erst nach dessen Test. Bei jedem Commit/Push auch README.md und HANDOFF.md aktualisieren (ausdrücklicher Wunsch des Nutzers).
-- Zurückgestellt: PKGBUILD (braucht die Prüfsumme des veröffentlichten Releases, also erst nach dem ersten Release). Konsolen-Wrapper `modhaven.com` und helles Theme wurden vom Nutzer verworfen.
+- Konsolen-Wrapper `modhaven.com` und helles Theme wurden vom Nutzer verworfen. Die PKGBUILDs (Skript 68) existieren, sind aber nicht mit `makepkg` geprüft; `modhaven-bin` braucht nach dem Release noch `updpkgsums`. Offen: Node-20-Warnung der GitHub-Actions (Versionen der Actions auf Node-24-Stände anheben, sobald die aktuellen Nummern bekannt sind).
 - Vor Änderungen `git status --short` und `git diff` lesen. Änderungen nicht verwerfen, zurücksetzen oder versehentlich überschreiben.
 - Im Projektstamm liegen möglicherweise `modhaven.exe` und `release/`; nicht annehmen, dass sie die aktuellen Quellen enthalten. `release/` gehört nicht ins Repository (steht in `.gitignore`).
 
