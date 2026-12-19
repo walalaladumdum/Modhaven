@@ -85,7 +85,7 @@ export const en: Record<string, string> = {
  "z. B. -XX:+UseZGC -Dfoo=bar (gilt für alle Instanzen)": "e.g. -XX:+UseZGC -Dfoo=bar (applies to all instances)",
  "z. B. mangohud (Programm und Argumente)": "e.g. mangohud (program and arguments)",
  "NAME=Wert": "NAME=value",
- "z. B. F:/Modrinth/meta/java_versions": "e.g. F:/Modrinth/meta/java_versions",
+ "z. B. C:/Users/Name/AppData/Roaming/ModrinthApp/meta/java_versions": "e.g. C:/Users/Name/AppData/Roaming/ModrinthApp/meta/java_versions",
  "MODHAVEN ANPASSEN": "CUSTOMIZE MODHAVEN",
  "Anbieter-Zugänge, Microsoft-Konto und erweiterte Speicheroptionen.": "Provider access, Microsoft account and advanced storage options.",
  "Design": "Appearance",

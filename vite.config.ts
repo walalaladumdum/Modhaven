@@ -1,10 +1,13 @@
 import { defineConfig } from "vite";
+import pkg from "./package.json" with { type: "json" };
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
+  // Version aus package.json, wird in der Seitenleiste angezeigt
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

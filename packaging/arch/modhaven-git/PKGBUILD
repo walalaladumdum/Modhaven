@@ -1,0 +1,49 @@
+# Maintainer: Modhaven contributors
+# Baut Modhaven aus dem neuesten Commit des Hauptzweigs (master).
+pkgname=modhaven-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc="Minecraft modpack launcher for CurseForge and Modrinth (latest commit, built from source)"
+arch=('x86_64')
+url="https://github.com/walalaladumdum/Modhaven"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'xdotool' 'hicolor-icon-theme')
+optdepends=('gnome-keyring: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ kwallet)'
+            'kwallet: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ gnome-keyring)'
+            'jre-openjdk: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
+makedepends=('git' 'rust' 'nodejs' 'pnpm')
+provides=('modhaven')
+conflicts=('modhaven' 'modhaven-bin')
+source=("modhaven::git+https://github.com/walalaladumdum/Modhaven.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd modhaven
+  if desc=$(git describe --long --tags --abbrev=7 2>/dev/null); then
+    printf '%s' "$desc" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    printf 'r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+prepare() {
+  cd modhaven
+  pnpm install --frozen-lockfile --store-dir "$srcdir/pnpm-store"
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd modhaven
+  # --no-bundle: nur das Programm bauen, keine .deb/.rpm/.AppImage
+  pnpm tauri build --no-bundle
+}
+
+package() {
+  cd modhaven
+  install -Dm755 src-tauri/target/release/modhaven "$pkgdir/usr/bin/modhaven"
+  install -Dm644 packaging/linux/modhaven.desktop "$pkgdir/usr/share/applications/modhaven.desktop"
+  install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/modhaven.png"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/modhaven.png"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/modhaven.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

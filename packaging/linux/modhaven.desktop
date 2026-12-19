@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Modhaven
+Comment=Minecraft modpack launcher for CurseForge and Modrinth
+Exec=modhaven %U
+Icon=modhaven
+Terminal=false
+Categories=Game;
+MimeType=x-scheme-handler/curseforge;
+StartupWMClass=modhaven

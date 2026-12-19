@@ -1,0 +1,29 @@
+# Maintainer: Modhaven contributors
+# Installiert das fertige Paket aus dem GitHub-Release (kein Kompilieren nötig).
+# Nach dem Veröffentlichen des Releases einmal `updpkgsums` ausführen, um die Prüfsummen einzutragen.
+pkgname=modhaven-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Minecraft modpack launcher for CurseForge and Modrinth (prebuilt release)"
+arch=('x86_64')
+url="https://github.com/walalaladumdum/Modhaven"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'xdotool' 'hicolor-icon-theme')
+optdepends=('gnome-keyring: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ kwallet)'
+            'kwallet: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ gnome-keyring)'
+            'jre-openjdk: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
+provides=('modhaven')
+conflicts=('modhaven' 'modhaven-git')
+options=('!strip')
+source=("Modhaven_${pkgver}_amd64.deb::https://github.com/walalaladumdum/Modhaven/releases/download/v${pkgver}/Modhaven_${pkgver}_amd64.deb"
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/walalaladumdum/Modhaven/v${pkgver}/LICENSE")
+noextract=("Modhaven_${pkgver}_amd64.deb")
+sha256sums=('SKIP'
+            'SKIP')
+
+package() {
+  mkdir -p "$srcdir/deb"
+  bsdtar -xf "$srcdir/Modhaven_${pkgver}_amd64.deb" -C "$srcdir/deb"
+  bsdtar -xf "$srcdir"/deb/data.tar.* -C "$pkgdir"
+  install -Dm644 "$srcdir/LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

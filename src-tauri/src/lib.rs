@@ -395,7 +395,7 @@ fn take_pending_link() -> Option<(String, String)> {
 #[tauri::command]
 async fn get_curseforge_pack(addon_id: String, curseforge_key: String) -> Result<Pack, String> {
     if curseforge_key.trim().is_empty() { return Err("Hinterlege zuerst deinen CurseForge-API-Key in den Einstellungen.".into()); }
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let response: Value = client.get(format!("https://api.curseforge.com/v1/mods/{addon_id}")).header("x-api-key", curseforge_key.trim()).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
     let hit = response.get("data").ok_or("CurseForge hat keine Daten geliefert.")?;
     if hit.get("classId").and_then(Value::as_u64) != Some(4471) { return Err("Dieser Link gehört nicht zu einem Modpack.".into()); }
@@ -1046,11 +1046,24 @@ fn java_installations_in(extra: Option<PathBuf>) -> Vec<JavaInstallation> {
             roots.push((appdata.join("ModrinthApp").join("meta").join("java_versions"), 1));
             roots.push((appdata.join(".minecraft").join("runtime"), 4));
         }
+    } else {
+        // Linux/macOS: Systemordner der Distributionen (Arch, Debian, Fedora, SDKMAN, IntelliJ, Launcher anderer Programme)
+        for dir in ["/usr/lib/jvm", "/usr/lib64/jvm", "/usr/java", "/usr/local/java", "/opt/java", "/opt/jdk"] {
+            roots.push((PathBuf::from(dir), 1));
+        }
+        if cfg!(target_os = "macos") { roots.push((PathBuf::from("/Library/Java/JavaVirtualMachines"), 3)); }
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            for (sub, depth) in [(".sdkman/candidates/java", 1), (".jdks", 1), (".local/share/ModrinthApp/meta/java_versions", 1), (".local/share/PrismLauncher/java", 1), (".minecraft/runtime", 4)] {
+                roots.push((home.join(sub), depth));
+            }
+        }
     }
     let mut visited = 0usize;
     for (root, depth) in roots { collect_java_executables(&root, depth, &mut visited, &mut candidates); }
     let mut found = Vec::new();
     for path in candidates {
+        let path = if cfg!(windows) { path } else { fs::canonicalize(&path).unwrap_or(path) };
         let Some((raw, major)) = inspect_java(&path) else { continue; };
         let path_text = path.to_string_lossy().to_string();
         if found.iter().any(|entry: &JavaInstallation| entry.path.eq_ignore_ascii_case(&path_text)) { continue; }
@@ -1159,7 +1172,7 @@ struct PackStats { mod_count: u32, mods_bytes: u64, overrides_bytes: u64 }
 /// (Die Archivdatei selbst ist klein, die Mods stehen nur als Links darin.)
 #[tauri::command]
 async fn get_pack_stats(pack: Pack, selected_id: String, curseforge_key: String) -> Result<PackStats, String> {
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let url = pack_archive_url(&client, &pack, &curseforge_key, &selected_id).await?;
     let response = client.get(&url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
     if response.content_length().is_some_and(|len| len > 250 * 1024 * 1024) {
@@ -2631,7 +2644,7 @@ async fn get_pack_memory_recommendation(app: tauri::AppHandle, instance_id: Stri
 
 async fn search_modrinth(query: &str, version: &str, loader: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     let client = reqwest::Client::builder()
-        .user_agent("Modhaven/0.2 (modpack launcher)")
+        .user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (modpack launcher)"))
         .build()
         .map_err(|e| e.to_string())?;
     let mut facets = vec![vec![format!("project_type:{project_type}")]];
@@ -2697,7 +2710,7 @@ async fn search_modrinth(query: &str, version: &str, loader: &str, project_type:
 
 async fn search_curseforge(query: &str, version: &str, loader: &str, key: &str, class_id: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     if key.trim().is_empty() { return Ok(Vec::new()); }
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let mut request = client.get("https://api.curseforge.com/v1/mods/search")
         .header("x-api-key", key)
         .query(&[("gameId", "432"), ("classId", class_id), ("pageSize", "40"), ("sortField", "2"), ("sortOrder", "desc")]);
@@ -3050,7 +3063,7 @@ fn set_instance_icon(app: tauri::AppHandle, instance_id: String, image_path: Str
 
 #[tauri::command]
 async fn get_loader_versions(minecraft_version: String, loader: String) -> Result<Vec<LoaderRelease>, String> {
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let versions: Vec<LoaderRelease> = match loader.as_str() {
         "fabric" | "quilt" => {
             let base = if loader == "fabric" { "https://meta.fabricmc.net/v2/versions/loader/" } else { "https://meta.quiltmc.org/v3/versions/loader/" };
@@ -3084,7 +3097,7 @@ async fn get_loader_versions(minecraft_version: String, loader: String) -> Resul
 
 #[tauri::command]
 async fn get_pack_versions(pack: Pack, curseforge_key: String) -> Result<Vec<PackRelease>, String> {
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     if pack.source == "Modrinth" {
         let data: Value = client.get(format!("https://api.modrinth.com/v2/project/{}/version", pack.id)).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
         let mut releases=data.as_array().into_iter().flatten().filter(|v| v.get("files").and_then(Value::as_array).map(|fs| fs.iter().any(|f| text(f,"filename").to_lowercase().ends_with(".mrpack"))).unwrap_or(false)).map(|v| {
@@ -3653,7 +3666,7 @@ async fn import_instance_archive(app: tauri::AppHandle, archive_path: String, cu
 
 #[tauri::command]
 async fn install_pack(app: tauri::AppHandle, pack: Pack, instance_name: String, curseforge_key: String, pack_version_id: String, pack_version_label: String) -> Result<InstanceInfo, String> {
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2 (modpack launcher)").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (modpack launcher)")).build().map_err(|e| e.to_string())?;
     emit_pack_progress(&app, "link", "", 0, 0);
     let url = pack_archive_url(&client, &pack, &curseforge_key, &pack_version_id).await?;
     let response = client.get(url).send().await.map_err(|e| format!("Pack-Download: {e}"))?;
@@ -3745,13 +3758,13 @@ async fn content_versions(client: &reqwest::Client, project: &Pack, version: &st
 #[tauri::command]
 async fn get_content_versions(project:Pack, version:String, loader:String, curseforge_key:String, kind:String)->Result<Vec<ContentRelease>,String>{
     if !["mod","resourcepack","shader"].contains(&kind.as_str()){return Err("Unbekannter Inhaltstyp.".into());}
-    let client=reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e|e.to_string())?;
+    let client=reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e|e.to_string())?;
     content_versions(&client,&project,&version,&loader.to_lowercase(),&curseforge_key,&kind).await
 }
 
 #[tauri::command]
 async fn get_project_icon(source:String,project_id:String,curseforge_key:String)->Result<String,String>{
-    let client=reqwest::Client::builder().user_agent("Modhaven/0.2").build().map_err(|e|e.to_string())?;
+    let client=reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e|e.to_string())?;
     let data:Value=if source=="Modrinth"{
         client.get(format!("https://api.modrinth.com/v2/project/{project_id}")).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?.json().await.map_err(|e|e.to_string())?
     }else{
@@ -3979,7 +3992,7 @@ async fn install_mod(app: tauri::AppHandle, instance_id: String, mod_project: Pa
     let instance_root = &base;
     if !instance_root.is_dir() { return Err("Instanzordner wurde nicht gefunden. Öffne die Instanz erneut.".into()); }
     fs::create_dir_all(&root).map_err(|e| format!("Zielordner konnte nicht erstellt werden: {e}"))?;
-    let client = reqwest::Client::builder().user_agent("Modhaven/0.2 (mod manager)").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (mod manager)")).build().map_err(|e| e.to_string())?;
     let (url, original_name, resolved_version_id) = if mod_project.source == "Modrinth" {
         modrinth_mod_file(&client, &mod_project.id, &version, if kind == "mod" { &loader } else { "" }, &kind, &file_version_id).await?
     } else {

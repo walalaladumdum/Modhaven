@@ -89,6 +89,10 @@ The `release/` folder then contains `Modhaven-Setup-User.exe` (per user), `Modha
 
 Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 
+### Linux packages (Arch)
+
+`packaging/arch/` contains three PKGBUILDs: `modhaven-git` (latest commit), `modhaven` (latest release tag, built from source) and `modhaven-bin` (prebuilt `.deb` from the GitHub release; run `updpkgsums` after publishing). They install the binary, a desktop entry and icons. Build with `makepkg -si` inside the chosen folder. For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and `src-tauri/icons/icon.png` to `~/.local/share/icons/hicolor/512x512/apps/modhaven.png` so the window icon shows up under Wayland. The PKGBUILDs have not been run through `makepkg` yet.
+
 ### Publishing a release
 
 Pushing a tag such as `v0.1.0` starts the GitHub Actions workflow `.github/workflows/release.yml`. It builds on Windows (user installer, system installer, portable ZIP) and Linux (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`) and creates a **draft** release with all files; review it on GitHub and publish it. The version number lives in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` and must be raised in all three before tagging. The Windows installers are not code-signed, so Windows SmartScreen shows an "unknown publisher" warning.
