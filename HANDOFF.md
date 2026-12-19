@@ -16,7 +16,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 - Frontend prüfen/bauen: `pnpm build`.
 - Rust prüfen: `cargo check --offline --manifest-path src-tauri/Cargo.toml -j 1`.
 - Release erstellen: `pnpm tauri build` (nur Benutzer-Installer) oder `pnpm installers` (Benutzer-Installer, System-Installer und portable ZIP im Ordner `release/`).
-- Windows ist der bisherige Build-Zielzustand und wird vom Nutzer getestet. Linux kompiliert und wird über GitHub Actions als `.deb`/`.rpm`/`.AppImage`/`.tar.gz` gebaut, ist aber noch nie gestartet worden; macOS ist nicht verifiziert.
+- Windows ist der bisherige Build-Zielzustand und wird vom Nutzer getestet. Linux kompiliert und wird über GitHub Actions als `.deb`/`.rpm`/`.AppImage` gebaut, ist aber noch nie gestartet worden; macOS ist nicht verifiziert.
 
 ## Bereits umgesetzte Funktionen
 
@@ -89,7 +89,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er soll Modpacks
 
 ### Veröffentlichung (Skript 63)
 
-- **Release-Workflow:** `.github/workflows/release.yml`, Auslöser: Tag `v*` oder manuell (`workflow_dispatch`). Jobs `windows` (`pnpm installers` → Benutzer-/System-Installer, portable ZIP), `linux` (ubuntu-22.04, `pnpm tauri build --bundles deb,rpm,appimage` plus `Modhaven-Linux-x64.tar.gz`) und `publish` (legt einen **Release-Entwurf** mit `softprops/action-gh-release` an, nur bei Tags). Der Workflow lief beim Schreiben noch nie; Fehler beim ersten Lauf anhand des Actions-Logs beheben.
+- **Release-Workflow:** `.github/workflows/release.yml`, Auslöser: Tag `v*` oder manuell (`workflow_dispatch`). Jobs `windows` (`pnpm installers` → Benutzer-/System-Installer, portable ZIP), `linux` (ubuntu-22.04, `pnpm tauri build --bundles deb,rpm,appimage`) und `publish` (legt einen **Release-Entwurf** mit `softprops/action-gh-release` an, nur bei Tags). Der Workflow lief beim Schreiben noch nie; Fehler beim ersten Lauf anhand des Actions-Logs beheben.
 - **Linux:** Kompilierfehler (E0716) in `total_physical_memory_bytes` behoben (`meminfo`-String vorher an eine Variable binden). Release-Build unter Linux kompiliert; das Verpacken konnte lokal nicht geprüft werden (fehlende `libayatana-appindicator`), der Workflow installiert sie. Linux-Laufzeitverhalten (Tray, Deep-Link, Discord, Fenster) ist ungetestet.
 - **Paketangaben:** `publisher`, `category: Game`, `license: MIT`, Kurz-/Langbeschreibung in `tauri.conf.json`; `description`/`authors` in `Cargo.toml`.
 - **Neue Version:** Versionsnummer in `package.json`, `tauri.conf.json` und `Cargo.toml` erhöhen, dann Tag `vX.Y.Z` pushen. Windows-Installer sind nicht signiert (SmartScreen-Warnung).
