@@ -91,7 +91,7 @@ Build output is written under `src-tauri/target/` and `release/` and is intentio
 
 ### Linux packages (Arch)
 
-`packaging/arch/` contains three PKGBUILDs: `modhaven-git` (latest commit), `modhaven` (latest release tag, built from source) and `modhaven-bin` (prebuilt `.deb` from the GitHub release; run `updpkgsums` after publishing). They install the binary, a desktop entry and icons. Build with `makepkg -si` inside the chosen folder. For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and `src-tauri/icons/icon.png` to `~/.local/share/icons/hicolor/512x512/apps/modhaven.png` so the window icon shows up under Wayland. The PKGBUILDs have not been run through `makepkg` yet.
+`packaging/arch/` contains three PKGBUILDs: `modhaven-git` (latest commit), `modhaven` (latest release tag, built from source) and `modhaven-bin` (prebuilt `.deb` from the GitHub release; run `updpkgsums` after publishing). They install the binary, a desktop entry and icons. Build with `makepkg -si` inside the chosen folder. For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`) so the window icon shows up under Wayland. A copy in the home folder takes precedence over the system-wide one from a package, so remove it after installing a PKGBUILD package. The PKGBUILDs have not been run through `makepkg` yet.
 
 ### Publishing a release
 

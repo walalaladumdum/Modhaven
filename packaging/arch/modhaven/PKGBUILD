@@ -10,7 +10,7 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'xdotool' 'hicolor-icon-theme')
 optdepends=('gnome-keyring: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ kwallet)'
             'kwallet: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ gnome-keyring)'
-            'jre-openjdk: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
+            'java-runtime: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
 makedepends=('git' 'rust' 'nodejs' 'pnpm')
 provides=('modhaven')
 conflicts=('modhaven-git' 'modhaven-bin')
