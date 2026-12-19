@@ -1015,6 +1015,9 @@ fn collect_java_executables(dir: &Path, depth: u32, visited: &mut usize, out: &m
     let name = if cfg!(windows) { "java.exe" } else { "java" };
     let direct = dir.join("bin").join(name);
     if direct.is_file() { out.push(direct); return; }
+    // Java 8 liegt oft unter <ordner>/jre/bin/java (z. B. Arch: /usr/lib/jvm/java-8-openjdk/jre/bin/java)
+    let legacy = dir.join("jre").join("bin").join(name);
+    if legacy.is_file() { out.push(legacy); return; }
     if depth == 0 || *visited > 300 { return; }
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {

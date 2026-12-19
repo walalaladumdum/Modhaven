@@ -522,7 +522,7 @@ function card(p: Pack) {
   const isFav = favorites().includes(key(p));
   const isCompared = compare().includes(key(p));
   const sourceColor = p.source === "CurseForge" ? "orange" : "green";
-  const cover = p.icon ? `<img src="${esc(p.icon)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="cover-placeholder">✳</span>`;
+  const cover = p.icon ? `<img class="cover-blur" src="${esc(p.icon)}" alt="" loading="lazy" onerror="this.style.display='none'"><img class="cover-icon" src="${esc(p.icon)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="cover-placeholder">✳</span>`;
   return `<article class="pack-card" data-pack="${esc(key(p))}"><div class="pack-cover">${cover}<div class="cover-shade"></div><span class="source-badge ${sourceColor}"><i></i>${esc(p.source)}</span><button class="favorite-button ${isFav ? "selected" : ""}" data-action="favorite" title="${isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}">${isFav ? "♥" : "♡"}</button><span class="pack-type">MODPACK</span></div>
     <div class="pack-content"><div class="pack-title-row"><h3>${esc(p.title)}</h3><span class="pack-title-mark">✦</span></div><p class="pack-description">${esc(p.description || "Ein Community-Modpack für dein nächstes Minecraft-Abenteuer.")}</p>
     <div class="tag-row">${p.version ? `<span class="tag">${esc(p.version)}</span>` : ""}${p.loader ? `<span class="tag">${esc(p.loader)}</span>` : ""}</div>
