@@ -1,7 +1,7 @@
 use futures_util::{join, stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::{BTreeMap, HashSet}, sync::{Mutex, OnceLock}, fs, io::{BufRead, BufReader, Cursor, Write}, path::{Path, PathBuf}, process::{Command, ExitStatus, Stdio}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{BTreeMap, HashSet}, sync::{Mutex, OnceLock}, fs, io::{Cursor, Write}, path::{Path, PathBuf}, process::{Command, ExitStatus, Stdio}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use tauri::{Emitter, Manager};
 use mc_launcher_core::{account::Account, auth::microsoft_account as msa, launcher::Launcher, install::InstallRequest, loader::{common::{LoaderSpec, LoaderVersion}}, command::builder::LaunchOptions};
 
@@ -1680,7 +1680,7 @@ const DISCORD_APP_ID: &str = "1582134344355418156";
 
 struct DiscordState {
     client: Option<discord_rich_presence::DiscordIpcClient>,
-    /// (Instanz-ID, Titelzeile, Statuszeile, Startzeit in Millisekunden)
+    /// (Instanz-ID, Titelzeile, Statuszeile, Startzeit in Sekunden, Unix-Zeit)
     playing: Vec<(String, String, String, i64)>,
 }
 static DISCORD: Mutex<DiscordState> = Mutex::new(DiscordState { client: None, playing: Vec::new() });
@@ -1726,7 +1726,7 @@ fn discord_refresh(app: &tauri::AppHandle) {
 }
 
 fn discord_game_started(app: &tauri::AppHandle, id: &str, name: &str, version: &str, loader: &str) {
-    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let loader_name = { let mut chars = loader.chars(); match chars.next() { Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(), None => "Vanilla".to_string() } };
     if let Ok(mut state) = DISCORD.lock() {
         state.playing.retain(|entry| entry.0 != id);
@@ -2424,8 +2424,8 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
         .current_dir(&command.working_dir)
         .envs(&launch_environment)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -2451,24 +2451,6 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
         }
     };
 
-    // stdout/stderr in die Modhaven-Logdatei spiegeln
-    let app_for_stdout = app.clone();
-    if let Some(stdout) = child.stdout.take() {
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().flatten() {
-                write_log(&app_for_stdout, "MC", &line);
-            }
-        });
-    }
-    let app_for_stderr = app.clone();
-    if let Some(stderr) = child.stderr.take() {
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().flatten() {
-                write_log(&app_for_stderr, "MC-ERR", &line);
-            }
-        });
-    }
-
     let hide_window = global_settings.hide_window_when_game_runs;
     if hide_window { if let Some(window)=app.get_webview_window("main") { let _=window.hide(); } }
     let started_at = Instant::now();
@@ -2492,7 +2474,7 @@ fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bool)->Result
         } else if exit_code == 0 {
             log_info(&app_for_monitor, format!("Minecraft beendet (Exit-Code 0, Laufzeit {elapsed}s)"));
         } else {
-            log_error(&app_for_monitor, format!("Minecraft beendet mit Exit-Code {exit_code} (Laufzeit {elapsed}s) – siehe MC/MC-ERR Zeilen oben"));
+            log_error(&app_for_monitor, format!("Minecraft beendet mit Exit-Code {exit_code} (Laufzeit {elapsed}s) – Details in .minecraft/logs/latest.log der Instanz"));
         }
         if let Ok(mut running) = running_instances().lock() { running.remove(&instance_id); }
         sync_options_after_exit(&app_for_monitor, &sync_mc_dir, &sync_version, sync_enabled);
