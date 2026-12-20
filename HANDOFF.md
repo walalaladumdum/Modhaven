@@ -58,8 +58,8 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 - **Getestet (Rückmeldungen des Arch-Nutzers und Tests in VMs):**
   - Arch Linux, KDE Plasma, Wayland: alle drei PKGBUILDs gebaut und lauffähig, Java-Erkennung inkl. Java 8, Bedienung läuft.
-  - Ubuntu (GNOME) und Linux Mint (Cinnamon, X11) in VMs: `.deb` aus dem Release-Workflow installiert und gestartet.
-  - Noch nicht getestet: `.rpm` und AppImage, andere Distributionen (Fedora, Zorin u. a.), Tray-Verhalten unter KDE/Cinnamon mit dem neuen Standard.
+  - Ubuntu (GNOME) und Linux Mint (Cinnamon, X11) in VMs: `.deb` aus dem Release-Workflow installiert und gestartet. Fedora: `.rpm` installiert und gestartet (Angabe des Nutzers).
+  - Noch nicht getestet: AppImage, weitere Distributionen (z. B. Zorin), Tray-Verhalten unter KDE/Cinnamon mit dem neuen Standard.
 - **DMABUF:** `run` setzt unter Linux `WEBKIT_DISABLE_DMABUF_RENDERER=1`, wenn der Nutzer es nicht selbst gesetzt hat. Ohne zeigte WebKitGTK bunte Streifen (Ubuntu-VM) bzw. ein leeres Fenster (Mint/X11-VM). Ob es auf echter Hardware nötig ist, ist unbekannt.
 - **Wayland/KDE-Symbol:** app_id und Desktop-Datei heißen `modhaven` (`packaging/linux/modhaven.desktop`). Eine von Hand nach `~/.local/share/icons` kopierte Variante hat Vorrang vor der systemweiten aus dem Paket und zeigte in der KDE-Titelleiste das Wayland-Logo; mit den Paket-Symbolen (32/128/512 px) stimmte es. Bekannt offen: Das Titelleisten-Symbol fehlt in manchen Fällen.
 - **Arch-Pakete** (`packaging/linux/arch/`): `modhaven-git` (letzter Commit), `modhaven` (Tag `v$pkgver`), `modhaven-bin` (`.deb` aus dem Release, Prüfsumme eingetragen; nach neuem Release `updpkgsums`). Alle drei sind getestet. Abhängigkeiten stehen explizit drin (`webkit2gtk-4.1 gtk3 libayatana-appindicator openssl xdotool hicolor-icon-theme`), optional `gnome-keyring`, `kwallet`, `java-runtime`. Die Source-Pakete brauchen `options=('!lto')`: mit makepkgs LTO werden die C-Teile von `ring` als Bitcode gebaut, den `rust-lld` nicht lesen kann (`undefined symbol ring_core_*`).
@@ -83,4 +83,4 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Discord unter Linux (siehe oben).
 - Titelleisten-Symbol unter KDE/Wayland.
 - Praktisch zu prüfen: Fenstergröße und Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters und die Spielzeit in einem echten Start. Spielzeit wird erst nach Prozessende geschrieben; wird Modhaven währenddessen beendet, bleibt die Sitzung ungezählt. Bei Wrappern prüfen, ob die Laufzeit dem Minecraft-Prozess und nicht einem kurzlebigen Launcher-Prozess entspricht.
-- `.rpm`, AppImage und weitere Distributionen testen; DMABUF-Variable auf echter Hardware gegenprüfen.
+- AppImage und weitere Distributionen testen; DMABUF-Variable auf echter Hardware gegenprüfen.
