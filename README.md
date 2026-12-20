@@ -2,7 +2,7 @@
 
 Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks from Modrinth and CurseForge, then organizing them as separate game instances. It is built with Tauri 2, TypeScript, and Rust.
 
-> **Development status:** Modhaven is an early-stage project. Windows is the current build target (Linux compiles but has not been run; macOS is untested). Microsoft sign-in and game launch are implemented.
+> **Development status:** Modhaven is an early-stage project. Windows is the main build target and Linux has been tested on Arch Linux (KDE Plasma, Wayland); other distributions and macOS are untested. Microsoft sign-in and game launch are implemented.
 
 ## Features
 
@@ -63,7 +63,7 @@ Some provider features require API credentials configured by the user in **Setti
 - Rust and Cargo
 - Tauri's native build prerequisites for your operating system
 
-See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. This repository is developed and tested on Windows. Linux packages are built by GitHub Actions but have not been run yet; macOS builds have not been verified.
+See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. This repository is developed and tested on Windows, and the launcher has been run on Arch Linux (see below). The `.deb`, `.rpm` and AppImage packages are built by GitHub Actions but have not been run yet; macOS builds have not been verified.
 
 ## Develop
 
