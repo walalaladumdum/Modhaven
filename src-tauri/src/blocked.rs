@@ -1,0 +1,155 @@
+//! CurseForge-Mods ohne API-Download (manuell nötig).
+
+use crate::*;
+
+/// Installiert Minecraft-Dateien und Modloader im Hintergrund, ohne zu starten.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BlockedMod { pub(crate) project_id: String, pub(crate) file_id: String, pub(crate) name: String, pub(crate) file_name: String, pub(crate) url: String, pub(crate) present: bool, pub(crate) fingerprint: u64, pub(crate) other_version: bool, pub(crate) kind: String }
+
+pub(crate) fn read_blocked_mods(app: &tauri::AppHandle, instance_id: &str) -> Result<Vec<BlockedMod>, String> {
+    let base = instance_path(app, instance_id)?;
+    let data = match fs::read(base.join("modhaven-blocked-mods.json")) { Ok(d) => d, Err(_) => return Ok(Vec::new()) };
+    let items: Vec<Value> = serde_json::from_slice(&data).unwrap_or_default();
+    let registered: Vec<(String, String)> = fs::read(base.join("modhaven-instance.json")).ok()
+        .and_then(|bytes| serde_json::from_slice::<InstanceInfo>(&bytes).ok())
+        .map(|info| info.mods.iter().filter(|m| m.kind == "mod" && m.source == "CurseForge").map(|m| (m.id.clone(), m.version_id.clone())).collect())
+        .unwrap_or_default();
+    let needs_hashes = items.iter().any(|v| v.get("fingerprint").and_then(Value::as_u64).unwrap_or(0) != 0);
+    let jar_fingerprints: Vec<u32> = if needs_hashes {
+        ["mods", "resourcepacks", "shaderpacks"].iter().flat_map(|folder| fs::read_dir(base.join(".minecraft").join(folder)).map(|entries| entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar") || x.eq_ignore_ascii_case("zip"))).filter_map(|p| jar_fingerprint_cached(&p)).collect::<Vec<u32>>()).unwrap_or_default()).collect()
+    } else { Vec::new() };
+    Ok(items.iter().map(|v| {
+        let file_name = text(v, "fileName");
+        let project_id = text(v, "projectId");
+        let file_id = text(v, "fileId");
+        let fingerprint = v.get("fingerprint").and_then(Value::as_u64).unwrap_or(0);
+        let kind = { let k = text(v, "kind"); if !k.is_empty() { k } else if file_name.to_ascii_lowercase().ends_with(".zip") { "resourcepack".to_string() } else { "mod".to_string() } };
+        let by_name = !file_name.is_empty() && content_dir(&base, &kind).join(&file_name).is_file();
+        let by_hash = fingerprint != 0 && jar_fingerprints.contains(&(fingerprint as u32));
+        let by_registry = registered.iter().any(|(id, version)| *id == project_id && *version == file_id);
+        let other_version = !by_name && !by_hash && !by_registry && registered.iter().any(|(id, _)| *id == project_id);
+        BlockedMod { project_id, file_id, name: text(v, "name"), file_name, url: text(v, "url"), present: by_name || by_hash || by_registry, fingerprint, other_version, kind }
+    }).collect())
+}
+
+#[tauri::command]
+pub(crate) async fn get_blocked_mods(app: tauri::AppHandle, instance_id: String) -> Result<Vec<BlockedMod>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_blocked_mods(&app, &instance_id)).await.map_err(|e| e.to_string())?
+}
+
+/// Sucht gesperrte Mods im Downloads-Ordner (per Name, Fingerabdruck oder CurseForge-Abfrage)
+/// und kopiert sie in den mods-Ordner der Instanz.
+#[tauri::command]
+pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: String, curseforge_key: String) -> Result<Vec<BlockedMod>, String> {
+    use std::collections::HashMap;
+    static LOOKUP: OnceLock<Mutex<HashMap<u32, Option<(u64, u64, String)>>>> = OnceLock::new();
+    let lookup = LOOKUP.get_or_init(|| Mutex::new(HashMap::new()));
+    let list = read_blocked_mods(&app, &instance_id)?;
+    if list.iter().all(|m| m.present) { return Ok(list); }
+    let base = instance_path(&app, &instance_id)?;
+    let mods_dir = base.join(".minecraft").join("mods");
+    fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
+    let Ok(downloads) = app.path().download_dir() else { return Ok(list); };
+
+    let candidates: Vec<(String, PathBuf, u32)> = tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::new();
+        let Ok(entries) = fs::read_dir(&downloads) else { return out; };
+        let week = std::time::Duration::from_secs(7 * 24 * 3600);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            let lower_file = name.to_ascii_lowercase();
+            if !path.is_file() || !(lower_file.ends_with(".jar") || lower_file.ends_with(".zip")) { continue; }
+            let Ok(meta) = path.metadata() else { continue; };
+            let recent = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < week);
+            if meta.len() == 0 || !recent { continue; }
+            if let Some(fingerprint) = jar_fingerprint_cached(&path) { out.push((name, path, fingerprint)); }
+        }
+        out
+    }).await.map_err(|e| e.to_string())?;
+    if candidates.is_empty() { return Ok(list); }
+
+    let key = curseforge_key.trim().to_string();
+    if !key.is_empty() {
+        let unseen: Vec<u32> = {
+            let cache = lookup.lock().map_err(|e| e.to_string())?;
+            candidates.iter().map(|c| c.2).filter(|fp| !cache.contains_key(fp)).collect()
+        };
+        if !unseen.is_empty() {
+            let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (blocked mods)").build().map_err(|e| e.to_string())?;
+            if let Ok(resp) = client.post("https://api.curseforge.com/v1/fingerprints/432").header("x-api-key", &key).json(&serde_json::json!({ "fingerprints": unseen })).send().await {
+                if let Ok(value) = resp.json::<Value>().await {
+                    if value.get("data").is_some() {
+                        let mut cache = lookup.lock().map_err(|e| e.to_string())?;
+                        for fp in &unseen { cache.insert(*fp, None); }
+                        for m in value.get("data").and_then(|d| d.get("exactMatches")).and_then(Value::as_array).cloned().unwrap_or_default() {
+                            let file = m.get("file").cloned().unwrap_or(Value::Null);
+                            if let (Some(fp), Some(mod_id), Some(file_id)) = (file.get("fileFingerprint").and_then(Value::as_u64), m.get("id").and_then(Value::as_u64), file.get("id").and_then(Value::as_u64)) {
+                                cache.insert(fp as u32, Some((mod_id, file_id, text(&file, "fileName"))));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut updates: Vec<(String, String, String)> = Vec::new();
+    for item in list.iter().filter(|m| !m.present) {
+        let wanted = item.file_name.to_lowercase();
+        let stem = wanted.trim_end_matches(".jar").trim_end_matches(".zip").to_string();
+        let by_api = candidates.iter().find_map(|c| {
+            let cache = lookup.lock().ok()?;
+            match cache.get(&c.2) {
+                Some(Some((mod_id, file_id, name))) if mod_id.to_string() == item.project_id && file_id.to_string() == item.file_id => Some((c, name.clone())),
+                _ => None,
+            }
+        });
+        let found: Option<(&(String, PathBuf, u32), String)> = if let Some((c, name)) = by_api {
+            Some((c, if name.is_empty() { c.0.clone() } else { name }))
+        } else if let Some(c) = candidates.iter().find(|c| item.fingerprint != 0 && c.2 == item.fingerprint as u32) {
+            Some((c, if item.file_name.is_empty() { c.0.clone() } else { item.file_name.clone() }))
+        } else if !wanted.is_empty() {
+            candidates.iter().find(|c| {
+                let lower = c.0.to_lowercase();
+                lower == wanted || (lower.starts_with(&format!("{stem} (")) && (lower.ends_with(").jar") || lower.ends_with(").zip")))
+            }).map(|c| (c, item.file_name.clone()))
+        } else { None };
+        let Some((candidate, target_name)) = found else { continue; };
+        if target_name.is_empty() || target_name.contains(['/', '\\']) { continue; }
+        let target_dir = content_dir(&base, &item.kind);
+        let _ = fs::create_dir_all(&target_dir);
+        if fs::copy(&candidate.1, target_dir.join(&target_name)).is_ok() {
+            updates.push((item.project_id.clone(), item.file_id.clone(), target_name));
+        }
+    }
+    if !updates.is_empty() {
+        let json_path = base.join("modhaven-blocked-mods.json");
+        if let Ok(data) = fs::read(&json_path) {
+            let mut items: Vec<Value> = serde_json::from_slice(&data).unwrap_or_default();
+            for (project_id, file_id, file_name) in &updates {
+                for entry in items.iter_mut() {
+                    if text(entry, "projectId") == *project_id && text(entry, "fileId") == *file_id { entry["fileName"] = serde_json::json!(file_name); }
+                }
+            }
+            let _ = fs::write(&json_path, serde_json::to_vec_pretty(&items).unwrap_or_default());
+        }
+    }
+    read_blocked_mods(&app, &instance_id)
+}
+
+pub(crate) fn curseforge_download_error(status: reqwest::StatusCode, item: &str) -> String {
+    match status.as_u16() {
+        403 => format!("CurseForge verweigert den Download von {item} (403). Prüfe deinen API-Key; möglicherweise ist dieser Inhalt für Drittanbieter-Launcher gesperrt. Modhaven umgeht solche Sperren nicht."),
+        404 => format!("Die CurseForge-Datei für {item} ist nicht verfügbar (404). Sie wurde möglicherweise entfernt oder ist nicht mehr herunterladbar."),
+        code => format!("CurseForge-Download für {item} fehlgeschlagen (HTTP {code})."),
+    }
+}
+
+pub(crate) fn check_curseforge_file_available(file: &Value, item: &str) -> Result<(), String> {
+    if file.get("isAvailable").and_then(Value::as_bool) == Some(false) {
+        return Err(format!("CurseForge markiert {item} als nicht verfügbar. Modhaven lädt die Datei nicht über Umwege herunter."));
+    }
+    Ok(())
+}

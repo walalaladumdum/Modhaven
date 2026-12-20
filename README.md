@@ -90,6 +90,11 @@ The `release/` folder then contains `Modhaven-Setup-User.exe` (per user), `Modha
 
 Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 
+### Project layout
+
+- `src-tauri/src/` – Rust backend, one module per topic (`launch`, `java`, `catalog`, `modpack`, `instances`, `importing`, `account`, `discord`, …). `lib.rs` only registers the commands.
+- `src/` – TypeScript frontend, one file per area (`discover`, `instances`, `launch`, `mods`, `settings`, …). `main.ts` wires events and shows the first page; `state.ts` holds the variables several files change.
+
 ## Linux
 
 Packages for Linux come from the [Releases](https://github.com/walalaladumdum/Modhaven/releases) page (`.deb`, `.rpm`, AppImage) and, for Arch, from the PKGBUILDs in `packaging/linux/arch/`:

@@ -10,12 +10,20 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 ## Technik und Entwicklung
 
-- Tauri 2: Rust-Backend in `src-tauri/src/lib.rs` (eingebundenes Crate `src-tauri/vendor/mc-launcher-core`), Frontend mit TypeScript, Vite und CSS in `src/main.ts`, `src/styles.css`, `src/i18n.ts`, `src/i18n-en.ts`.
+- Tauri 2: Rust-Backend in `src-tauri/src/` (eingebundenes Crate `src-tauri/vendor/mc-launcher-core`), Frontend mit TypeScript, Vite und CSS in `src/*.ts` und `src/styles.css`. Aufbau siehe „Code-Aufbau“.
 - Start im Entwicklungsmodus: `pnpm install`, dann `pnpm tauri dev`. Frontend prüfen/bauen: `pnpm build`. Rust prüfen: `cargo check --offline --manifest-path src-tauri/Cargo.toml -j 1`.
 - Release lokal: `pnpm tauri build` (Benutzer-Installer) oder `pnpm installers` (Benutzer-Installer, System-Installer, portable ZIP in `release/`). `release/` gehört nicht ins Repository.
 - Plattformen: Windows wird vom Nutzer getestet; Linux siehe Abschnitt „Linux“; macOS ist nicht verifiziert.
 - Version: steht in `package.json`, `src-tauri/tauri.conf.json` und `src-tauri/Cargo.toml` (immer gleich halten). Die Seitenleiste zeigt sie über das Vite-`define` `__APP_VERSION__`, die User-Agent-Strings über `env!("CARGO_PKG_VERSION")`.
 - Speicher: Einstellungen in `modhaven-settings.json` (App-Konfigurationsordner; `storageRoot`, `javaFolder`, `launch`, `discordRpc`), `microsoft-profile.json` getrennt, Oberflächenzustand in localStorage (Favoriten, Instanzen, Ansicht, Gruppen, Theme, Sprache, `modhaven-close-to-tray`), Instanzdaten in `modhaven-instance.json` der Instanz.
+
+## Code-Aufbau
+
+`lib.rs` und `main.ts` sind in Module aufgeteilt (reine Verschiebung, Verhalten unverändert). `lib.rs` enthält nur noch `run` mit der Befehlsliste (`modul::befehl`); Rust-Elemente sind `pub(crate)`, Module sehen sich über `use crate::*;`.
+
+- **Rust (`src-tauri/src/`):** `models` (gemeinsame Datentypen), `memory`, `paths`, `settings`, `logging`, `window` (Fenster/Tray/Deep-Link), `cli`, `account`, `skins`, `java`, `discord`, `sync` (options.txt), `launch`, `blocked`, `catalog` (Suche/Metadaten), `content` (einzelne Mods/Ressourcen), `modpack` (Installation/Update), `instances`, `storage`, `importing`, `exporting`, `mods`.
+- **Frontend (`src/`):** `types`, `state` (Variablen, die mehrere Dateien ändern; Zuweisung nur über `setX(...)`), `core` (Seitengerüst, Hilfsfunktionen, Themes), `ui` (toast/Dialoge), `skinviewer`, `account`, `settings`, `discover`, `instances`, `instanceSettings`, `launch`, `importing`, `mods`, `views` (`render`), `main` (Ereignisse verdrahten, erste Seite). `globals.d.ts` deklariert `__APP_VERSION__`. Die Anweisungen, die das Seitengerüst aufbauen (`initI18n()`, `applyTheme(...)`, `app.innerHTML = …`), stehen in `core.ts` vor den Abfragen von `#view`, `#modal`, `#toast`; ihre Reihenfolge nicht ändern.
+- Neue Rust-Funktionen als `pub(crate)` ins passende Modul legen und Befehle in `run` mit Modulpräfix eintragen. Ältere Apply-Skripte, die Text in `lib.rs`/`main.ts` suchen, passen nicht mehr.
 
 ## Funktionen
 
@@ -50,7 +58,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Microsoft Device-Code-Login, Xbox/XSTS/Minecraft-Services, Refresh-Token im Schlüsselspeicher des Betriebssystems (Linux: gnome-keyring oder kwallet), Login beim App-Start erneuert und nur im RAM gehalten (12 h). `test_microsoft_login` existiert noch im Backend, der Knopf wurde entfernt. Die Microsoft-Client-ID ist eine Konstante im Backend; der CurseForge-API-Key wird in den Einstellungen eingetragen.
 - Skins: lokale Bibliothek in `<Config>/skins/` mit `library.json` (`skin_library_*`), feste 3D-Vorschauen (`createSkinViewer(canvas,{still:true})`), Modell (Steve/Alex) wird aus dem Bild erkannt (`detectSlim`); vorhandene Capes aktivieren/ausblenden (`drawCapeThumb`); keine eigenen Capes. Dropdown/Knöpfe der alten Cape-Steuerung sind nur per CSS versteckt.
 - Tray, Single-Instance, `curseforge://install?addonId=…&fileId=…` (Deep-Link-Plugin). „Beim Schließen im Tray weiterlaufen“: Standard vom Backend (`close_to_tray_default`): **aus unter GNOME** (Tray-Symbole nur mit AppIndicator-Erweiterung sichtbar, sonst käme man nicht mehr an das versteckte Fenster), sonst an; die Wahl des Nutzers (`modhaven-close-to-tray`) hat Vorrang. Die Rust-Voreinstellung vor dem Laden der Oberfläche ist unter Linux „aus“.
-- Discord Rich Presence (Crate `discord-rich-presence`, `DISCORD_APP_ID` in `lib.rs`, Standard aus, Schlüssel `discordRpc`). `discord_refresh` schreibt „Discord: …“-Zeilen ins Log (Verbindung, Status gesetzt, Fehlertext, ausgeschaltet). Die Startzeit wird in Sekunden gesendet (Discord erwartet Unix-Sekunden).
+- Discord Rich Presence (Crate `discord-rich-presence`, `DISCORD_APP_ID` in `discord.rs`, Standard aus, Schlüssel `discordRpc`). `discord_refresh` schreibt „Discord: …“-Zeilen ins Log (Verbindung, Status gesetzt, Fehlertext, ausgeschaltet). Die Startzeit wird in Sekunden gesendet (Discord erwartet Unix-Sekunden).
 - Kommandozeile: `-h/--help`, `-V/--version`, `-l/--launch NAME`, `-w/--show NAME`, `-I/--import DATEI|curseforge://`, `-d/--dir ORDNER` (`parse_cli`; läuft Modhaven schon, leitet der Single-Instance-Callback die Argumente weiter: `PENDING_CLI`, Event `cli-action`). Instanz-Verknüpfung auf dem Desktop (`create_instance_shortcut`: Windows `.lnk`, Linux `.desktop`). Portabler Modus: `portable.txt` neben der exe, Daten in `Modhaven-Daten`.
 - Oberfläche: Farbthemen (`:root[data-theme=…]`, Farben als `hsl(calc(H + var(--hue-shift)) …)`, `index.html` setzt es vor dem ersten Zeichnen), `color-scheme: dark`. Deutsch/Englisch: `src/i18n.ts` übersetzt zur Laufzeit per DOM-Overlay (MutationObserver); der deutsche Quelltext bleibt im Code, das Wörterbuch `src/i18n-en.ts` hat deutsche Schlüssel mit `{}`-Platzhaltern und englische Werte mit `{0}`, `{1}`; Sprache in `modhaven-language` (auto/de/en). Neue Texte: Eintrag in `i18n-en.ts` ergänzen, sonst bleibt der Text deutsch. Das Backend liefert Texte als Strings, das Frontend übersetzt sie; `ui_german()` nur für `--help`, Discord-Text und Tray.
 

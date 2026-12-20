@@ -1,0 +1,75 @@
+//! Fenster, Tray, Deep-Link (curseforge://).
+
+use crate::*;
+
+pub(crate) static PENDING_LINK: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Verarbeitet curseforge://install?addonId=...&fileId=...
+pub(crate) fn handle_curseforge_link(app: &tauri::AppHandle, url: &str) {
+    if !url.to_ascii_lowercase().starts_with("curseforge:") { return; }
+    let query = url.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let value = |name: &str| query.split('&').filter_map(|pair| pair.split_once('=')).find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    let addon = value("addonId");
+    if addon.is_empty() || !addon.chars().all(|c| c.is_ascii_digit()) { return; }
+    let file = value("fileId");
+    if !file.chars().all(|c| c.is_ascii_digit()) { return; }
+    if let Ok(mut pending) = PENDING_LINK.lock() { *pending = Some((addon, file)); }
+    show_main_window(app);
+    let _ = app.emit("curseforge-link", ());
+}
+
+#[tauri::command]
+pub(crate) fn take_pending_link() -> Option<(String, String)> {
+    PENDING_LINK.lock().ok().and_then(|mut pending| pending.take())
+}
+
+pub(crate) static CLOSE_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(debug_assertions) && !cfg!(target_os = "linux"));
+
+pub(crate) static FRONTEND_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+pub(crate) fn frontend_ready() {
+    FRONTEND_READY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub(crate) fn set_close_to_tray(enabled: bool) {
+    CLOSE_TO_TRAY.store(enabled && !cfg!(debug_assertions), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) struct TrayItems(pub(crate) tauri::menu::MenuItem<tauri::Wry>, pub(crate) tauri::menu::MenuItem<tauri::Wry>);
+
+#[tauri::command]
+pub(crate) fn set_tray_language(items: tauri::State<'_, TrayItems>, lang: String) {
+    UI_LANG.store(if lang == "de" { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+    let (show, quit) = if lang == "de" { ("Modhaven öffnen", "Beenden") } else { ("Open Modhaven", "Quit") };
+    let _ = items.0.set_text(show);
+    let _ = items.1.set_text(quit);
+}
+
+/// Startet der Nutzer nur ein Modpack (--launch) und blendet Modhaven beim Spielen aus, bleibt das Fenster von Anfang an unsichtbar.
+pub(crate) fn quiet_launch(app: &tauri::AppHandle, cli: &CliArgs) -> bool {
+    cli.launch.is_some() && cli.show.is_none() && cli.import.is_empty()
+        && read_global_launch_settings(app).map(|s| s.hide_window_when_game_runs).unwrap_or(false)
+}
+
+#[tauri::command]
+pub(crate) fn show_window(app: tauri::AppHandle) { show_main_window(&app); }
+
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Ob „Beim Schließen im Tray weiterlaufen“ ohne eigene Wahl an sein soll: nicht unter GNOME, dessen Tray-Symbole
+/// nur mit einer Erweiterung sichtbar sind (sonst käme man nicht mehr an das versteckte Fenster).
+#[tauri::command]
+pub(crate) fn close_to_tray_default() -> bool {
+    #[cfg(target_os = "linux")]
+    { !std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME") }
+    #[cfg(not(target_os = "linux"))]
+    { true }
+}
