@@ -1699,13 +1699,15 @@ fn discord_refresh(app: &tauri::AppHandle) {
         return;
     };
     if !enabled {
+        log_info(app, "Discord: Status ist in den Einstellungen ausgeschaltet.");
         if let Some(mut client) = state.client.take() { let _ = client.clear_activity(); let _ = client.close(); }
         return;
     }
     for attempt in 0..2 {
         if state.client.is_none() {
             let mut client = DiscordIpcClient::new(DISCORD_APP_ID);
-            if client.connect().is_err() { if attempt == 0 { log_info(app, "Discord ist nicht erreichbar – der Status wird nicht angezeigt."); } return; }
+            if let Err(error) = client.connect() { if attempt == 0 { log_info(app, format!("Discord ist nicht erreichbar – der Status wird nicht angezeigt. ({error})")); } return; }
+            log_info(app, "Discord: Verbindung hergestellt.");
             state.client = Some(client);
         }
         let payload = activity::Activity::new()
@@ -1713,8 +1715,12 @@ fn discord_refresh(app: &tauri::AppHandle) {
             .state(status.as_str())
             .timestamps(activity::Timestamps::new().start(started))
             .assets(activity::Assets::new().large_image("modhaven").large_text("Modhaven"));
-        let failed = state.client.as_mut().map(|client| client.set_activity(payload).is_err()).unwrap_or(true);
-        if !failed { return; }
+        let result = state.client.as_mut().map(|client| client.set_activity(payload));
+        match result {
+            Some(Ok(())) => { log_info(app, "Discord: Status gesetzt."); return; }
+            Some(Err(error)) => log_info(app, format!("Discord: Status konnte nicht gesetzt werden ({error}).")),
+            None => {}
+        }
         if let Some(mut client) = state.client.take() { let _ = client.close(); }
     }
 }
