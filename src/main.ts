@@ -8,6 +8,10 @@ declare const __APP_VERSION__: string;
 const javaFolderExample = /Windows/.test(navigator.userAgent)
   ? "z. B. C:/Users/Name/AppData/Roaming/ModrinthApp/meta/java_versions"
   : /Mac/.test(navigator.userAgent) ? "z. B. /Library/Java/JavaVirtualMachines" : "z. B. /usr/lib/jvm";
+// „Beim Schließen im Tray weiterlaufen“: ohne eigene Wahl an, außer unter GNOME (Tray-Symbole nur mit Erweiterung sichtbar);
+// der Standard kommt vom Backend (close_to_tray_default).
+let closeToTrayDefault = true;
+const closeToTray = () => { const v = localStorage.getItem("modhaven-close-to-tray"); return v === null ? closeToTrayDefault : v !== "0"; };
 
 initI18n();
 
@@ -444,7 +448,7 @@ async function renderSettingsPage(){
   view.querySelector("#java-folder-save")!.addEventListener("click",async()=>{const button=view.querySelector<HTMLButtonElement>("#java-folder-save")!;button.disabled=true;try{const folder=view.querySelector<HTMLInputElement>("#java-folder")!.value.trim();setJavaInfo(javaInfoText(await invoke<JavaInstallation[]>("set_java_folder",{folder})));toast(folder?"Java-Ordner gespeichert.":"Java-Ordner entfernt.");}catch(error){toast(String(error));}finally{button.disabled=false;}});
   {
     const trayBox=view.querySelector<HTMLInputElement>("#settings-close-tray");
-    if(trayBox){trayBox.checked=localStorage.getItem("modhaven-close-to-tray")!=="0";trayBox.addEventListener("change",()=>{localStorage.setItem("modhaven-close-to-tray",trayBox.checked?"1":"0");void invoke("set_close_to_tray",{enabled:trayBox.checked}).catch(()=>{});});}
+    if(trayBox){trayBox.checked=closeToTray();trayBox.addEventListener("change",()=>{localStorage.setItem("modhaven-close-to-tray",trayBox.checked?"1":"0");void invoke("set_close_to_tray",{enabled:trayBox.checked}).catch(()=>{});});}
   }
   view.querySelector("#settings-account-action")!.addEventListener("click",()=>{if(accountStatus?.connected&&!accountStatus.profile)view.querySelector<HTMLButtonElement>("#settings-test-auth")!.click();else void openMicrosoftDialog();});
   let cosmeticCapes:MinecraftCape[]=[];const skinViewer=createSkinViewer(view.querySelector<HTMLCanvasElement>("#cosmetics-skin-preview")!);
@@ -1508,7 +1512,7 @@ if (localStorage.getItem("modhaven.returnFromProvider") === "1") {
 }
 if(instances().length&&!startOnDiscover)activePage="Meine Instanzen";
 render();
-void invoke("set_close_to_tray",{enabled:localStorage.getItem("modhaven-close-to-tray")!=="0"}).catch(()=>{});
+void invoke<boolean>("close_to_tray_default").then(value=>{closeToTrayDefault=value;}).catch(()=>{}).then(()=>invoke("set_close_to_tray",{enabled:closeToTray()})).catch(()=>{});
 void invoke("set_tray_language",{lang:currentLang()}).catch(()=>{});
 const openCurseForgeLink=async()=>{
   const link=await invoke<[string,string]|null>("take_pending_link").catch(()=>null);

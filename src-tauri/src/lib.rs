@@ -416,7 +416,7 @@ async fn get_curseforge_pack(addon_id: String, curseforge_key: String) -> Result
     })
 }
 
-static CLOSE_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(debug_assertions));
+static CLOSE_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(debug_assertions) && !cfg!(target_os = "linux"));
 static FRONTEND_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[tauri::command]
@@ -1738,6 +1738,16 @@ fn discord_game_started(app: &tauri::AppHandle, id: &str, name: &str, version: &
 fn discord_game_stopped(app: &tauri::AppHandle, id: &str) {
     if let Ok(mut state) = DISCORD.lock() { state.playing.retain(|entry| entry.0 != id); }
     discord_refresh(app);
+}
+
+/// Ob „Beim Schließen im Tray weiterlaufen“ ohne eigene Wahl an sein soll: nicht unter GNOME, dessen Tray-Symbole
+/// nur mit einer Erweiterung sichtbar sind (sonst käme man nicht mehr an das versteckte Fenster).
+#[tauri::command]
+fn close_to_tray_default() -> bool {
+    #[cfg(target_os = "linux")]
+    { !std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME") }
+    #[cfg(not(target_os = "linux"))]
+    { true }
 }
 
 #[tauri::command]
@@ -4460,6 +4470,13 @@ use tauri_plugin_single_instance as _;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // WebKitGTK: Der DMABUF-Zeichenweg verursacht in VMs und mit manchen Treibern Streifen oder ein leeres Fenster
+    // (Ubuntu/GNOME, Linux Mint/X11). Wer die Variable selbst setzt, behält seinen Wert.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // SAFETY: ganz am Anfang aufgerufen, bevor Threads gestartet werden.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1"); }
+    }
     let cli = parse_cli(&std::env::args().skip(1).collect::<Vec<_>>());
     if cli.help { print_console(cli_help()); std::process::exit(0); }
     if cli.version { print_console(&format!("Modhaven {}\n", env!("CARGO_PKG_VERSION"))); std::process::exit(0); }
@@ -4600,7 +4617,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, link_instance_pack, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, skin_library_list, skin_library_add, skin_library_add_current, skin_library_rename, skin_library_set_variant, skin_library_delete, skin_library_apply, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, set_tray_language, show_window, take_pending_link, take_cli_actions, stop_instance, get_options_sync, set_options_sync, get_discord_rpc, set_discord_rpc, create_instance_shortcut, get_curseforge_pack, frontend_ready, read_log, clear_log])
+        .invoke_handler(tauri::generate_handler![fetch_pack_icon, identify_instance_mods, get_blocked_mods, collect_blocked_mods, prepare_instance, search_packs, search_mods, suggest_mods, get_mod_compatibility, get_required_dependencies, search_assets, get_loader_versions, get_minecraft_versions, get_content_versions, get_project_icon, get_pack_versions, check_pack_update, get_java_installations, get_java_folder, set_java_folder, get_system_memory, get_pack_memory_recommendation, get_storage_location, scan_storage_folders, set_storage_location, create_instance, rename_instance, save_instance_settings, get_global_launch_settings, save_global_launch_settings, set_instance_icon, link_instance_pack, export_instance_archive, export_instance_pack, import_instance_archive, install_pack, install_mod, list_instance_mods, set_mod_enabled, remove_mod, get_auth_status, get_minecraft_cosmetics, upload_minecraft_skin, skin_library_list, skin_library_add, skin_library_add_current, skin_library_rename, skin_library_set_variant, skin_library_delete, skin_library_apply, select_minecraft_cape, hide_minecraft_cape, start_microsoft_login, poll_microsoft_login, test_microsoft_login, sign_out_microsoft, launch_instance, delete_instance, get_instance_size, get_pack_stats, find_importable_instances, import_instance_folder, restore_import_icons, open_instance_folder, get_log_path, open_log_folder, set_close_to_tray, set_tray_language, show_window, take_pending_link, take_cli_actions, stop_instance, get_options_sync, set_options_sync, close_to_tray_default, get_discord_rpc, set_discord_rpc, create_instance_shortcut, get_curseforge_pack, frontend_ready, read_log, clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
