@@ -16,14 +16,14 @@ provides=('modhaven')
 conflicts=('modhaven' 'modhaven-git')
 options=('!strip')
 source=("Modhaven_${pkgver}_amd64.deb::https://github.com/walalaladumdum/Modhaven/releases/download/v${pkgver}/Modhaven_${pkgver}_amd64.deb"
-        "LICENSE-$pkgver::https://raw.githubusercontent.com/walalaladumdum/Modhaven/v${pkgver}/LICENSE")
+        "LICENSE::https://raw.githubusercontent.com/walalaladumdum/Modhaven/v${pkgver}/LICENSE")
 noextract=("Modhaven_${pkgver}_amd64.deb")
-sha256sums=('SKIP'
+sha256sums=('f353d38b7b78f9eca07aa6e4238b2bfe66a14421d2d58804b5aecd7350dee89b'
             'SKIP')
 
 package() {
   mkdir -p "$srcdir/deb"
   bsdtar -xf "$srcdir/Modhaven_${pkgver}_amd64.deb" -C "$srcdir/deb"
   bsdtar -xf "$srcdir"/deb/data.tar.* -C "$pkgdir"
-  install -Dm644 "$srcdir/LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
