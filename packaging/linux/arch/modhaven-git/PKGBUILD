@@ -12,6 +12,9 @@ optdepends=('gnome-keyring: speichert die Microsoft-Anmeldung im Schlüsselbund 
             'kwallet: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ gnome-keyring)'
             'java-runtime: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
 makedepends=('git' 'rust' 'nodejs' 'pnpm')
+# makepkg aktiviert LTO; die C-Teile von 'ring' werden dann als Bitcode gebaut,
+# den der Rust-Linker nicht lesen kann (undefined symbol ring_core_*).
+options=('!lto')
 provides=('modhaven')
 conflicts=('modhaven' 'modhaven-bin')
 source=("modhaven::git+https://github.com/walalaladumdum/Modhaven.git")
