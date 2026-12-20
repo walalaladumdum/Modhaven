@@ -2645,6 +2645,35 @@ async fn get_pack_memory_recommendation(app: tauri::AppHandle, instance_id: Stri
     Ok(recommendation)
 }
 
+/// Tage seit 1970 aus einem Datum wie "2025-03-14T12:00:00Z".
+fn iso_days(value: &str) -> Option<i64> {
+    let year: i64 = value.get(0..4)?.parse().ok()?;
+    let month: i64 = value.get(5..7)?.parse().ok()?;
+    let day: i64 = value.get(8..10)?.parse().ok()?;
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = (if year >= 0 { year } else { year - 399 }) / 400;
+    let year_of_era = year - era * 400;
+    let month_index = (month + 9) % 12;
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
+}
+
+fn today_days() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
+}
+
+/// "Aktuell beliebt": durchschnittliche Downloads pro Tag seit der Veröffentlichung.
+/// Alte Giganten verlieren dadurch gegenüber Packs, die gerade stark wachsen.
+fn trend_score(hit: &Value) -> u64 {
+    let age = iso_days(&text(hit, "date_created")).map(|d| (today_days() - d).max(0)).unwrap_or(365) as u64;
+    number(hit, "downloads").saturating_mul(100) / (age + 30)
+}
+
+fn updated_within(hit: &Value, days: i64) -> bool {
+    iso_days(&text(hit, "date_modified")).map(|d| today_days() - d <= days).unwrap_or(false)
+}
+
 async fn search_modrinth(query: &str, version: &str, loader: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (modpack launcher)"))
@@ -2654,13 +2683,43 @@ async fn search_modrinth(query: &str, version: &str, loader: &str, project_type:
     if !version.is_empty() { facets.push(vec![format!("versions:{version}")]); }
     if !loader.is_empty() && project_type == "mod" { facets.push(vec![format!("categories:{loader}")]); }
     let facets = serde_json::to_string(&facets).map_err(|e| e.to_string())?;
-    let mut request = client.get("https://api.modrinth.com/v2/search")
-        .query(&[("limit", "40"), ("index", if query.is_empty() { "downloads" } else { "relevance" }), ("facets", &facets)]);
-    if !query.is_empty() { request = request.query(&[("query", query)]); }
-    let response: Value = request.send().await.map_err(|e| format!("Modrinth: {e}"))?
-        .error_for_status().map_err(|e| format!("Modrinth: {e}"))?
-        .json().await.map_err(|e| format!("Modrinth: {e}"))?;
-    let packs: Vec<Pack> = response.get("hits").and_then(Value::as_array).into_iter().flatten().map(|hit| {
+    // Ohne Suchbegriff und bei Modpacks: "aktuell beliebt" statt "alle Zeit".
+    // Modrinth hat keinen Trend-Index, deshalb werden mehrere Listen gemischt und selbst bewertet.
+    let trending = query.is_empty() && project_type == "modpack";
+    let indexes: Vec<(&str, &str)> = if trending {
+        vec![("downloads", "100"), ("follows", "100"), ("newest", "100")]
+    } else {
+        vec![(if query.is_empty() { "downloads" } else { "relevance" }, "40")]
+    };
+    let fetches = indexes.iter().map(|(index, limit)| {
+        let mut request = client.get("https://api.modrinth.com/v2/search")
+            .query(&[("limit", *limit), ("index", *index), ("facets", facets.as_str())]);
+        if !query.is_empty() { request = request.query(&[("query", query)]); }
+        async move {
+            let response: Value = request.send().await.map_err(|e| format!("Modrinth: {e}"))?
+                .error_for_status().map_err(|e| format!("Modrinth: {e}"))?
+                .json().await.map_err(|e| format!("Modrinth: {e}"))?;
+            Ok::<Vec<Value>, String>(response.get("hits").and_then(Value::as_array).cloned().unwrap_or_default())
+        }
+    });
+    let mut hits: Vec<Value> = Vec::new();
+    let mut first_error: Option<String> = None;
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    for result in futures_util::future::join_all(fetches).await {
+        match result {
+            Ok(list) => for hit in list { if seen_ids.insert(text(&hit, "project_id")) { hits.push(hit); } },
+            Err(error) => { if first_error.is_none() { first_error = Some(error); } }
+        }
+    }
+    if hits.is_empty() { if let Some(error) = first_error { return Err(error); } }
+    if trending {
+        // Nur Packs, die in den letzten 120 Tagen aktualisiert wurden (sonst alle, falls zu wenige übrig bleiben)
+        let fresh: Vec<Value> = hits.iter().filter(|hit| updated_within(hit, 120)).cloned().collect();
+        if fresh.len() >= 10 { hits = fresh; }
+        hits.sort_by_key(|hit| std::cmp::Reverse(trend_score(hit)));
+        hits.truncate(40);
+    }
+    let packs: Vec<Pack> = hits.iter().map(|hit| {
         Pack {
             source: "Modrinth".into(),
             id: text(hit, "project_id"),
@@ -2672,7 +2731,7 @@ async fn search_modrinth(query: &str, version: &str, loader: &str, project_type:
             downloads: number(hit, "downloads"),
             version: hit.get("versions").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).unwrap_or_default().to_string(),
             loader: String::new(),
-            score: number(hit, "follows"),
+            score: if trending { trend_score(hit) } else { number(hit, "follows") },
         }
     }).collect();
 
@@ -2708,6 +2767,8 @@ async fn search_modrinth(query: &str, version: &str, loader: &str, project_type:
             pack
         }
     })).buffer_unordered(6).collect::<Vec<_>>().await;
+    let mut details = details;
+    if trending { details.sort_by(|a, b| b.score.cmp(&a.score)); }
     Ok(details)
 }
 
@@ -2773,6 +2834,20 @@ async fn search_packs(query: String, version: String, loader: String, curseforge
     if let Ok(items) = curseforge { packs.extend(items); }
     if packs.is_empty() && !query.is_empty() { return Err("Die Suche lieferte keine Ergebnisse. Prüfe Verbindung und CurseForge-Key.".into()); }
     packs.retain(|p| title_rank(&p.title, &query).is_some());
+    if query.is_empty() {
+        // Ohne Suchbegriff: aktuell beliebte Packs. Modrinth ist nach Trend sortiert, CurseForge nach seiner
+        // eigenen Beliebtheit (sortField 2); beide Listen werden abwechselnd gemischt.
+        let (modrinth_packs, curseforge_packs): (Vec<Pack>, Vec<Pack>) = packs.into_iter().partition(|p| p.source == "Modrinth");
+        let mut merged = Vec::with_capacity(modrinth_packs.len() + curseforge_packs.len());
+        let (mut from_modrinth, mut from_curseforge) = (modrinth_packs.into_iter(), curseforge_packs.into_iter());
+        loop {
+            let (a, b) = (from_modrinth.next(), from_curseforge.next());
+            if a.is_none() && b.is_none() { break; }
+            merged.extend(a);
+            merged.extend(b);
+        }
+        return Ok(merged);
+    }
     packs.sort_by(|a, b| {
         let ar = title_rank(&a.title, &query).unwrap_or_default();
         let br = title_rank(&b.title, &query).unwrap_or_default();

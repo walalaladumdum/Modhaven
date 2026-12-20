@@ -35,6 +35,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
 - Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
 - Show an animated 3D skin preview with cape in the settings.
+- Show currently popular modpacks on the discover page (Modrinth ranked by downloads per day among recently updated packs, CurseForge by its own popularity) instead of an all-time download ranking.
 - Download Mojang's Java runtime automatically when no suitable Java is found. It is stored next to `instances` and `shared` (`runtime/<name>-<platform>`, e.g. `java-runtime-delta-windows-x64`) and compared with Mojang's current build at launch (at most every 12 hours), so Java security updates are picked up automatically.
 - Show instances as tiles, a list or a table. Favorites and comparison are reached from the search page instead of the sidebar.
 - Recover from a WebView2 that fails to start: the window is reloaded after 10 s and Modhaven restarts itself once if the interface still does not respond.

@@ -751,5 +751,8 @@ export const en: Record<string, string> = {
  "Skin-Bibliothek konnte nicht gespeichert werden: {}": "Skin library could not be saved: {0}",
  "Skin konnte nicht gelesen werden.": "Skin could not be read.",
  "Ungültige Skin-ID.": "Invalid skin ID.",
- "Aktueller Skin": "Current skin"
+ "Aktueller Skin": "Current skin",
+ "Aktuell beliebte Modpacks": "Currently popular modpacks",
+ "z. B. /usr/lib/jvm": "e.g. /usr/lib/jvm",
+ "z. B. /Library/Java/JavaVirtualMachines": "e.g. /Library/Java/JavaVirtualMachines"
 };
