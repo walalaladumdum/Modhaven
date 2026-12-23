@@ -33,9 +33,9 @@ jobs:
         with:
           name: windows
           path: |
-            release/Modhaven-Setup-User.exe
-            release/Modhaven-Setup-System.exe
-            release/Modhaven-Portable.zip
+            release/Modhaven-*-Windows-x86_64-Setup-User.exe
+            release/Modhaven-*-Windows-x86_64-Setup-System.exe
+            release/Modhaven-*-Windows-x86_64-Portable.zip
 
   linux:
     runs-on: ubuntu-22.04
@@ -63,9 +63,10 @@ jobs:
       - name: Pakete einsammeln
         run: |
           mkdir -p release
-          cp src-tauri/target/release/bundle/deb/*.deb release/
-          cp src-tauri/target/release/bundle/rpm/*.rpm release/
-          cp src-tauri/target/release/bundle/appimage/*.AppImage release/
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cp src-tauri/target/release/bundle/deb/*.deb "release/Modhaven-$v-Debian-Ubuntu-x86_64.deb"
+          cp src-tauri/target/release/bundle/rpm/*.rpm "release/Modhaven-$v-Fedora-x86_64.rpm"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "release/Modhaven-$v-Linux-x86_64.AppImage"
       - uses: actions/upload-artifact@v6
         with:
           name: linux
