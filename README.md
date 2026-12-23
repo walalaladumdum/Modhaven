@@ -2,7 +2,7 @@
 
 Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks from Modrinth and CurseForge, then organizing them as separate game instances. It is built with Tauri 2, TypeScript, and Rust.
 
-> **Development status:** Modhaven is an early-stage project. Windows is the main build target and Linux has been tested on Arch Linux (KDE Plasma, Wayland); other distributions and macOS are untested. Microsoft sign-in and game launch are implemented.
+> **Development status:** Modhaven is an early-stage project. It runs on Windows and Linux (tested on Arch Linux, Fedora, Ubuntu and Linux Mint); macOS builds have not been verified. Microsoft sign-in, modpack installation and game launch are implemented.
 
 ## Features
 
@@ -63,7 +63,7 @@ Some provider features require API credentials configured by the user in **Setti
 - Rust and Cargo
 - Tauri's native build prerequisites for your operating system
 
-See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. This repository is developed and tested on Windows; see [Linux](#linux) for what has been tested there. macOS builds have not been verified.
+See the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for platform-specific setup. Modhaven is developed on Windows and also runs on Linux (see [Linux](#linux)); macOS builds have not been verified.
 
 ## Develop
 
@@ -86,7 +86,7 @@ This builds the per-user Windows installer (no administrator rights). To build e
 pnpm installers
 ```
 
-The `release/` folder then contains `Modhaven-Setup-User.exe` (per user), `Modhaven-Setup-System.exe` (all users, asks for administrator rights) and `Modhaven-Portable.zip`.
+The `release/` folder then contains `Modhaven-<version>-Windows-x86_64-Setup-User.exe` (per user), `…-Setup-System.exe` (all users, asks for administrator rights) and `…-Portable.zip`.
 
 Build output is written under `src-tauri/target/` and `release/` and is intentionally excluded from Git.
 
@@ -97,28 +97,20 @@ Build output is written under `src-tauri/target/` and `release/` and is intentio
 
 ## Linux
 
-Packages for Linux come from the [Releases](https://github.com/walalaladumdum/Modhaven/releases) page (`.deb`, `.rpm`, AppImage) and, for Arch, from the PKGBUILDs in `packaging/linux/arch/`:
+Packages are available on the [Releases](https://github.com/walalaladumdum/Modhaven/releases) page (`…-Debian-Ubuntu-x86_64.deb`, `…-Fedora-x86_64.rpm`, `…-Linux-x86_64.AppImage`). On Arch Linux you can build a package from `packaging/linux/arch/` with `makepkg -si`:
 
-- `modhaven-git` builds the latest commit, `modhaven` builds the latest release tag, `modhaven-bin` repackages the release `.deb` (run `updpkgsums` after publishing a new release). Build and install with `makepkg -si` inside the chosen folder.
-- The two source-built PKGBUILDs set `options=('!lto')`: with makepkg's default LTO the C parts of `ring` are built as bitcode that the Rust linker cannot read (undefined `ring_core_*` symbols).
-- For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`). A copy in the home folder takes precedence over the system-wide one from a package.
+- `modhaven-git` builds the latest commit, `modhaven` the latest release, `modhaven-bin` installs the release `.deb`.
+- For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`).
 
 **Notes**
 
 - On GNOME the tray icon only appears with the "AppIndicator" shell extension (preinstalled on Ubuntu, otherwise `gnome-shell-extension-appindicator`). Because of that, "keep running in the tray when closing" is off by default on GNOME and on elsewhere; you can change it in Settings.
-- Modhaven sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Linux unless you set it yourself. Without it WebKitGTK showed colored stripes or an empty window in some virtual machines.
-- The secure storage for the Microsoft login needs a running keyring (`gnome-keyring` or `kwallet`).
+- Modhaven sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Linux to avoid rendering glitches in WebKitGTK (stripes or an empty window on some systems). Set the variable yourself to override it.
+- Saving the Microsoft login needs a running keyring (`gnome-keyring` or `kwallet`).
 
-**Tested**
+**Tested on:** Arch Linux (KDE Plasma, Wayland), Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11). The AppImage has not been tested yet.
 
-- Arch Linux, KDE Plasma (Wayland): all three PKGBUILDs build and run; Java detection (including Java 8) works.
-- Ubuntu (GNOME) and Linux Mint (Cinnamon, X11), both in virtual machines: the `.deb` installs and starts.
-- Not tested yet: `.rpm`, AppImage and other distributions.
-- Known issues: the title bar icon is missing in some cases (KDE/Wayland); the Discord status does not show up on the tested Arch system.
-
-### Publishing a release
-
-Pushing a tag such as `v0.1.0` starts `.github/workflows/release.yml`. It builds on Windows (user installer, system installer, portable ZIP) and Linux (`.deb`, `.rpm`, `.AppImage`) and creates a **draft** release to review and publish. Raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` before tagging. The Windows installers are not code-signed, so SmartScreen shows an "unknown publisher" warning.
+**Known issues:** the window icon in the title bar is missing in some cases (KDE/Wayland), and the Discord status may not show up on some Linux systems.
 
 ## Microsoft sign-in
 

@@ -17,9 +17,32 @@ pub(crate) fn discord_enabled(app: &tauri::AppHandle) -> bool {
     settings_read(app).get("discordRpc").and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// Die Nachricht `SET_ACTIVITY`, so aufgebaut wie bei `pypresence` (läuft nachweislich auch unter Linux): Die Bibliothek
+/// `discord-rich-presence` lässt `type`, `status_display_type` und `instance` weg, ein aktuelles Discord unter Linux
+/// zeigte den Status dann nicht an.
+fn discord_activity_payload(details: &str, status: &str, started: i64) -> Value {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    serde_json::json!({
+        "cmd": "SET_ACTIVITY",
+        "args": {
+            "pid": std::process::id(),
+            "activity": {
+                "type": 0,
+                "status_display_type": 0,
+                "state": status,
+                "details": details,
+                "timestamps": { "start": started },
+                "assets": { "large_image": "modhaven", "large_text": "Modhaven" },
+                "instance": true
+            }
+        },
+        "nonce": format!("modhaven-{nonce}")
+    })
+}
+
 /// Zeigt die zuletzt gestartete laufende Instanz in Discord an – oder entfernt den Status.
 pub(crate) fn discord_refresh(app: &tauri::AppHandle) {
-    use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
+    use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
     let enabled = discord_enabled(app);
     let Ok(mut state) = DISCORD.lock() else { return; };
     let Some((_, details, status, started)) = state.playing.last().cloned() else {
@@ -38,12 +61,8 @@ pub(crate) fn discord_refresh(app: &tauri::AppHandle) {
             log_info(app, "Discord: Verbindung hergestellt.");
             state.client = Some(client);
         }
-        let payload = activity::Activity::new()
-            .details(details.as_str())
-            .state(status.as_str())
-            .timestamps(activity::Timestamps::new().start(started))
-            .assets(activity::Assets::new().large_image("modhaven").large_text("Modhaven"));
-        let result = state.client.as_mut().map(|client| client.set_activity(payload));
+        let payload = discord_activity_payload(&details, &status, started);
+        let result = state.client.as_mut().map(|client| client.send(payload, 1));
         match result {
             Some(Ok(())) => { log_info(app, "Discord: Status gesetzt."); return; }
             Some(Err(error)) => log_info(app, format!("Discord: Status konnte nicht gesetzt werden ({error}).")),
