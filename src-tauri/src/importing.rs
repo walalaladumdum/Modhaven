@@ -482,17 +482,34 @@ pub(crate) async fn import_curseforge_pack(app: &tauri::AppHandle, client: &reqw
             let mut fingerprint = 0u64;
             let mut kind = "mod";
             let mut url = format!("https://www.curseforge.com/projects/{pid}");
-            if let Ok(resp) = client.get(format!("https://api.curseforge.com/v1/mods/{pid}/files/{fid}")).header("x-api-key", key).send().await {
-                if let Ok(v) = resp.json::<Value>().await { let data = v.get("data").unwrap_or(&Value::Null); file_name = text(data, "fileName"); fingerprint = data.get("fileFingerprint").and_then(Value::as_u64).unwrap_or(0); }
-            }
-            if let Ok(resp) = client.get(format!("https://api.curseforge.com/v1/mods/{pid}")).header("x-api-key", key).send().await {
-                if let Ok(v) = resp.json::<Value>().await {
-                    let data = v.get("data").unwrap_or(&Value::Null);
-                    name = text(data, "name");
-                    kind = match data.get("classId").and_then(Value::as_u64) { Some(12) => "resourcepack", Some(6552) => "shader", _ => "mod" };
-                    let site = text(data.get("links").unwrap_or(&Value::Null), "websiteUrl");
-                    if !site.is_empty() { url = format!("{}/files/{fid}", site.trim_end_matches('/')); }
+            match client.get(format!("https://api.curseforge.com/v1/mods/{pid}/files/{fid}")).header("x-api-key", key).send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    match resp.json::<Value>().await {
+                        Ok(v) if v.get("data").is_some() => { let data = v.get("data").unwrap_or(&Value::Null); file_name = text(data, "fileName"); fingerprint = data.get("fileFingerprint").and_then(Value::as_u64).unwrap_or(0); }
+                        Ok(_) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Dateiinfo ohne Daten (HTTP {status}).")),
+                        Err(error) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Dateiinfo nicht lesbar (HTTP {status}, {error}).")),
+                    }
                 }
+                Err(error) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Dateiinfo nicht abrufbar ({error}).")),
+            }
+            match client.get(format!("https://api.curseforge.com/v1/mods/{pid}")).header("x-api-key", key).send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    match resp.json::<Value>().await {
+                        Ok(v) if v.get("data").is_some() => {
+                            let data = v.get("data").unwrap_or(&Value::Null);
+                            name = text(data, "name");
+                            kind = match data.get("classId").and_then(Value::as_u64) { Some(12) => "resourcepack", Some(6552) => "shader", _ => "mod" };
+                            let site = text(data.get("links").unwrap_or(&Value::Null), "websiteUrl");
+                            if !site.is_empty() { url = format!("{}/download/{fid}", site.trim_end_matches('/')); }
+                            else { log_info(app, format!("Gesperrte Mod {pid}:{fid}: keine Webadresse (websiteUrl) von CurseForge erhalten.")); }
+                        }
+                        Ok(_) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Projektinfo ohne Daten (HTTP {status}).")),
+                        Err(error) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Projektinfo nicht lesbar (HTTP {status}, {error}).")),
+                    }
+                }
+                Err(error) => log_info(app, format!("Gesperrte Mod {pid}:{fid}: Projektinfo nicht abrufbar ({error}).")),
             }
             content.push_str(&format!("{} - {}\r\n", if name.is_empty() { pid.to_string() } else { name.clone() }, url));
             details.push(serde_json::json!({ "projectId": pid, "fileId": fid, "name": name, "fileName": file_name, "url": url, "fingerprint": fingerprint, "kind": kind }));

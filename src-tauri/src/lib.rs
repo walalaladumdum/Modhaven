@@ -104,6 +104,7 @@ pub fn run() {
                 if is_provider {
                     let _ = webview.eval(r#"(() => {
                       if (window.top !== window.self) return;
+                      if (!/(^|\.)(modrinth|curseforge)\.com$/.test(location.hostname)) return;
                       const install = () => {
                         if (!document.documentElement) return;
                         if (document.getElementById('modhaven-return-bar')) return;

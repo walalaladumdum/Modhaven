@@ -50,7 +50,9 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
     let base = instance_path(&app, &instance_id)?;
     let mods_dir = base.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
-    let Ok(downloads) = app.path().download_dir() else { return Ok(list); };
+    let Ok(downloads) = app.path().download_dir() else { log_info(&app, "Gesperrte Mods: Downloads-Ordner nicht ermittelbar."); return Ok(list); };
+    static DIR_LOGGED: OnceLock<()> = OnceLock::new();
+    if DIR_LOGGED.set(()).is_ok() { log_info(&app, format!("Gesperrte Mods: suche im Downloads-Ordner {}.", downloads.display())); }
 
     let candidates: Vec<(String, PathBuf, u32)> = tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
@@ -63,18 +65,28 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
             if !path.is_file() || !(lower_file.ends_with(".jar") || lower_file.ends_with(".zip")) { continue; }
             let Ok(meta) = path.metadata() else { continue; };
             let recent = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < week);
-            if meta.len() == 0 || !recent { continue; }
-            if let Some(fingerprint) = jar_fingerprint_cached(&path) { out.push((name, path, fingerprint)); }
+            if meta.len() == 0 { continue; }
+            // Neue Dateien werden per Fingerabdruck geprüft; ältere (z. B. aus einem anderen Ordner hierher kopiert, mit altem
+            // Änderungsdatum) kommen ohne Fingerabdruck (0) trotzdem in Frage und werden nur über den Dateinamen gefunden.
+            if recent {
+                if let Some(fingerprint) = jar_fingerprint_cached(&path) { out.push((name, path, fingerprint)); }
+            } else {
+                out.push((name, path, 0));
+            }
         }
         out
     }).await.map_err(|e| e.to_string())?;
-    if candidates.is_empty() { return Ok(list); }
+    if candidates.is_empty() {
+        static EMPTY_LOGGED: OnceLock<()> = OnceLock::new();
+        if EMPTY_LOGGED.set(()).is_ok() { log_info(&app, "Gesperrte Mods: keine passenden .jar/.zip-Dateien (nicht leer) im Downloads-Ordner."); }
+        return Ok(list);
+    }
 
     let key = curseforge_key.trim().to_string();
     if !key.is_empty() {
         let unseen: Vec<u32> = {
             let cache = lookup.lock().map_err(|e| e.to_string())?;
-            candidates.iter().map(|c| c.2).filter(|fp| !cache.contains_key(fp)).collect()
+            candidates.iter().map(|c| c.2).filter(|fp| *fp != 0 && !cache.contains_key(fp)).collect()
         };
         if !unseen.is_empty() {
             let client = reqwest::Client::builder().user_agent("Modhaven/0.3 (blocked mods)").build().map_err(|e| e.to_string())?;
@@ -116,12 +128,23 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
                 lower == wanted || (lower.starts_with(&format!("{stem} (")) && (lower.ends_with(").jar") || lower.ends_with(").zip")))
             }).map(|c| (c, item.file_name.clone()))
         } else { None };
-        let Some((candidate, target_name)) = found else { continue; };
-        if target_name.is_empty() || target_name.contains(['/', '\\']) { continue; }
+        let Some((candidate, target_name)) = found else {
+            // Diagnose (nur bei Änderung ins Log): warum wurde diese Mod im Downloads-Ordner nicht gefunden?
+            static LAST: OnceLock<Mutex<String>> = OnceLock::new();
+            let same_name = candidates.iter().any(|c| c.0.to_lowercase() == wanted);
+            let same_hash = item.fingerprint != 0 && candidates.iter().any(|c| c.2 == item.fingerprint as u32);
+            let summary = format!("Gesperrte Mod nicht gefunden: {} (erwartet: \"{}\", Fingerabdruck {}); Dateien im Downloads-Ordner: {}, Name gleich: {}, Fingerabdruck gleich: {}", item.name, item.file_name, item.fingerprint, candidates.len(), if same_name { "ja" } else { "nein" }, if same_hash { "ja" } else { "nein" });
+            if let Ok(mut last) = LAST.get_or_init(|| Mutex::new(String::new())).lock() {
+                if !last.contains(&summary) { last.push_str(&summary); last.push('\n'); log_info(&app, summary); }
+            }
+            continue;
+        };
+        if target_name.is_empty() || target_name.contains(['/', '\\']) { log_info(&app, format!("Gesperrte Mod {}: ungültiger Zieldateiname \"{target_name}\".", item.name)); continue; }
         let target_dir = content_dir(&base, &item.kind);
         let _ = fs::create_dir_all(&target_dir);
-        if fs::copy(&candidate.1, target_dir.join(&target_name)).is_ok() {
-            updates.push((item.project_id.clone(), item.file_id.clone(), target_name));
+        match fs::copy(&candidate.1, target_dir.join(&target_name)) {
+            Ok(_) => { log_info(&app, format!("Gesperrte Mod {} aus {} übernommen.", item.name, candidate.1.display())); updates.push((item.project_id.clone(), item.file_id.clone(), target_name)); }
+            Err(error) => log_info(&app, format!("Gesperrte Mod {}: Kopieren aus {} fehlgeschlagen ({error}).", item.name, candidate.1.display())),
         }
     }
     if !updates.is_empty() {
