@@ -208,7 +208,21 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
                 log_info(&app, format!("System-Java gefunden: {}", path.display()));
                 path
             }
-            Err(_) => {
+            Err(_) => 'resolve: {
+                // Java 8: erst ein aktuelles Eclipse Temurin 8 (Mojangs Laufzeit ist Update 51 von 2015), bei Fehlern Mojangs Laufzeit.
+                if java_major == 8 {
+                    let managed_root = shared_dir.parent().map(Path::to_path_buf).unwrap_or_else(|| shared_dir.clone());
+                    if let Some(path) = find_managed_java8(&managed_root) {
+                        log_info(&app, format!("Verwaltetes Java 8 (Temurin) gefunden: {}", path.display()));
+                        break 'resolve path;
+                    }
+                    emit_launch_state(&app, id, "starting", "Schritt 3/5: Java 8 wird heruntergeladen (kann einige Minuten dauern) …", None);
+                    log_info(&app, "Kein Java 8 gefunden – lade aktuelles Eclipse Temurin 8 von Adoptium …");
+                    match install_managed_java8(&managed_root) {
+                        Ok(path) => { log_info(&app, format!("Temurin 8 installiert: {}", path.display())); break 'resolve path; }
+                        Err(e) => log_info(&app, format!("Temurin 8 nicht verfügbar ({e}) – verwende Mojangs Java-Laufzeit.")),
+                    }
+                }
                 log_info(&app, "Kein passendes System-Java gefunden – versuche Mojang-Runtime herunterzuladen …");
                 let runtime_name = match java_info.as_ref().map(|v| v.name.clone()) {
                     Some(name) => {

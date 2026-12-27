@@ -24,6 +24,63 @@ pub(crate) fn mojang_runtime_candidates(java_major: u32) -> &'static [&'static s
     }
 }
 
+/// Betriebssystem und Architektur in der Schreibweise von Adoptium (Eclipse Temurin).
+fn adoptium_platform() -> Option<(&'static str, &'static str)> {
+    let os = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "mac" } else if cfg!(target_os = "linux") { "linux" } else { return None };
+    let arch = if cfg!(target_arch = "x86_64") { "x64" } else if cfg!(target_arch = "aarch64") { "aarch64" } else { return None };
+    Some((os, arch))
+}
+
+fn managed_java8_dir(runtime_root: &Path) -> Option<PathBuf> {
+    adoptium_platform().map(|(os, arch)| runtime_root.join("runtime").join(format!("temurin-8-{os}-{arch}")))
+}
+
+/// Das von Modhaven verwaltete Java 8 (Eclipse Temurin), falls schon heruntergeladen.
+pub(crate) fn find_managed_java8(runtime_root: &Path) -> Option<PathBuf> {
+    let dir = managed_java8_dir(runtime_root)?;
+    let mut found = Vec::new();
+    let mut visited = 0usize;
+    collect_java_executables(&dir, 4, &mut visited, &mut found);
+    found.into_iter().find(|path| inspect_java(path).is_some_and(|(_, major)| major == 8))
+}
+
+/// Lädt ein aktuelles Java 8 (Eclipse Temurin, JRE) von Adoptium und entpackt es nach `<Speicherort>/runtime/temurin-8-<System>-<Architektur>`.
+/// Mojangs `jre-legacy` ist Java 8 Update 51 von 2015; dieses hier ist aktuell. Bei einem Fehler bleibt Mojangs Laufzeit als Ausweichlösung.
+pub(crate) fn install_managed_java8(runtime_root: &Path) -> Result<PathBuf, String> {
+    let (os, arch) = adoptium_platform().ok_or("Für dieses System gibt es kein Temurin 8.")?;
+    let dir = managed_java8_dir(runtime_root).ok_or("Kein Zielordner.")?;
+    let url = format!("https://api.adoptium.net/v3/binary/latest/8/ga/{os}/{arch}/jre/hotspot/normal/eclipse");
+    let bytes = tauri::async_runtime::block_on(async {
+        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(900)).build().map_err(|e| e.to_string())?;
+        let response = client.get(&url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
+        response.bytes().await.map_err(|e| e.to_string())
+    })?;
+    let temp = dir.with_extension("tmp");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+    if cfg!(windows) {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+            let Some(relative) = entry.enclosed_name() else { continue; };
+            let target = temp.join(relative);
+            if entry.is_dir() { fs::create_dir_all(&target).map_err(|e| e.to_string())?; continue; }
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let mut out = fs::File::create(&target).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        }
+    } else {
+        let archive = temp.with_extension("tar.gz");
+        fs::write(&archive, &bytes).map_err(|e| e.to_string())?;
+        let status = Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&temp).status().map_err(|e| format!("tar konnte nicht gestartet werden: {e}"))?;
+        let _ = fs::remove_file(&archive);
+        if !status.success() { let _ = fs::remove_dir_all(&temp); return Err("Das Java-Archiv konnte nicht entpackt werden.".into()); }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    fs::rename(&temp, &dir).map_err(|e| e.to_string())?;
+    find_managed_java8(runtime_root).ok_or_else(|| "Das heruntergeladene Java 8 konnte nicht gestartet werden.".to_string())
+}
+
 /// Wählt einen existierenden Runtime-Namen aus dem Mojang-Manifest.
 pub(crate) fn resolve_mojang_runtime_name(java_major: u32) -> Result<String, String> {
     let available = mc_launcher_core::runtime::get_jvm_runtimes()
