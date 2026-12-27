@@ -129,12 +129,20 @@ impl Launcher {
                             &loader_version,
                             &crate::loader::forge::installer_url(&loader_version),
                         )?;
-                        run_loader_installer(&InstallerInvocation {
-                            loader: LoaderKind::Forge,
-                            java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
-                            installer_path,
-                            minecraft_dir: self.minecraft_dir.clone(),
-                        })?;
+                        if crate::install::loader::is_legacy_forge_installer(&installer_path) {
+                            // Alte Installer (bis Minecraft 1.12.2) kennen --installClient nicht: Dateien selbst anlegen.
+                            self.install_vanilla_version(&request.minecraft_version, reporter)?;
+                            crate::install::loader::install_legacy_forge(&installer_path, &self.minecraft_dir, &done_id)?;
+                            let merged = self.load_version(&done_id)?;
+                            install_version_files(&merged, &self.minecraft_dir, reporter)?;
+                        } else {
+                            run_loader_installer(&InstallerInvocation {
+                                loader: LoaderKind::Forge,
+                                java_executable: request.java_executable.clone().unwrap_or_else(|| PathBuf::from("java")),
+                                installer_path,
+                                minecraft_dir: self.minecraft_dir.clone(),
+                            })?;
+                        }
                         let _ = std::fs::write(&marker, b"ok");
                     }
                     {

@@ -10,7 +10,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 ## Technik und Entwicklung
 
-- Tauri 2: Rust-Backend in `src-tauri/src/` (eingebundenes Crate `src-tauri/vendor/mc-launcher-core`), Frontend mit TypeScript, Vite und CSS in `src/*.ts` und `src/styles.css`. Aufbau siehe „Code-Aufbau“.
+- Tauri 2: Rust-Backend in `src-tauri/src/` (eingebundenes Crate `src-tauri/vendor/mc-launcher-core`, fremder Code von Star-tears unter MIT, von uns angepasst: Installer-Aufruf, Forge/NeoForge, alte Forge-Installer), Frontend mit TypeScript, Vite und CSS in `src/*.ts` und `src/styles.css`. Aufbau siehe „Code-Aufbau“.
 - Start im Entwicklungsmodus: `pnpm install`, dann `pnpm tauri dev`. Frontend prüfen/bauen: `pnpm build`. Rust prüfen: `cargo check --offline --manifest-path src-tauri/Cargo.toml -j 1`.
 - Release lokal: `pnpm tauri build` (Benutzer-Installer) oder `pnpm installers` (Benutzer-Installer, System-Installer, portable ZIP in `release/`). `release/` gehört nicht ins Repository.
 - Plattformen: Windows wird vom Nutzer getestet; Linux siehe Abschnitt „Linux“; macOS ist nicht verifiziert.
@@ -90,6 +90,8 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 ## Offene Punkte
 
 - Titelleisten-Symbol unter KDE/Wayland (siehe Linux; bewusst offen).
+- Forge bis Minecraft 1.12.2: Alte Installer kennen `--installClient` nicht (Fehler „'installClient' is not a recognized option“). `install::loader::install_legacy_forge` legt Versionsprofil und Forge-Datei selbst an (nur mit einem nachgebauten Installer geprüft, nicht mit echten Servern), Bibliotheken ohne `url` kommen von `libraries.minecraft.net`. Zu prüfen: Forge-1.12.2-Modpack installieren und starten (Java 8).
+- Java-Auswahl: Gleiche Hauptversion wird nach Pfad sortiert, nicht nach Update; ein altes Java 8 (z. B. 8u51 von 2015) kann gewählt werden. Idee: höchste Update-Nummer bevorzugen und bei sehr altem Java den Download eines aktuellen anbieten.
 - Gesperrte Mods (Windows, Firefox): Eine Mod im Downloads-Ordner wurde trotz gleichem Dateinamen nicht gefunden (Datei neu, 1,42 MB, Name und Fingerabdruck stehen in `modhaven-blocked-mods.json`). Der Link öffnet jetzt `<Projektseite>/download/<Datei-ID>` (wie Prism), die Suche schließt ältere Dateien nicht mehr aus, und `blocked.rs` schreibt „Gesperrte Mod …“-Zeilen ins Log (Ordner, Grund, Kopierfehler). Zu prüfen: Log nach neuem Test.
 - Windows: Nach „Zurück zu Modhaven“ von einer Modrinth-/CurseForge-Seite lädt die App neu (Entdecken beginnt von vorn); unter Linux bleibt der Zustand. Möglich: Seite in zweitem Fenster öffnen oder Ansicht merken.
 

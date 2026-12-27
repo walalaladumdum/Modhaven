@@ -65,6 +65,56 @@ pub fn installer_command_args(invocation: &InstallerInvocation) -> Vec<String> {
     ]
 }
 
+/// Liest `install_profile.json` aus einem Forge-Installer. Alte Installer (Minecraft bis 1.12.2) haben darin `install` und
+/// `versionInfo` und kennen `--installClient` nicht.
+fn read_install_profile(installer: &Path) -> Result<Option<serde_json::Value>> {
+    let file = fs::File::open(installer)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| LauncherError::Io { source: std::io::Error::other(e.to_string()) })?;
+    let Ok(mut entry) = archive.by_name("install_profile.json") else { return Ok(None); };
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut text)?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| LauncherError::Io { source: std::io::Error::other(e.to_string()) })?;
+    Ok(Some(value))
+}
+
+/// `true`, wenn der Installer das alte Format (`versionInfo`, ohne `--installClient`) hat.
+pub fn is_legacy_forge_installer(installer: &Path) -> bool {
+    matches!(read_install_profile(installer), Ok(Some(profile)) if profile.get("versionInfo").is_some() && profile.get("install").is_some())
+}
+
+/// Installiert einen alten Forge-Installer (Minecraft bis 1.12.2) ohne Java-Prozess: schreibt das Versionsprofil
+/// (`versionInfo`) unter `versions/<version_id>/` und legt die enthaltene Forge-Datei (`filePath`) in den Bibliotheksordner.
+/// Die übrigen Bibliotheken lädt der Aufrufer danach über das Versionsprofil herunter.
+///
+/// # Errors
+///
+/// Returns [`crate::LauncherError`] if the installer cannot be read or the files cannot be written.
+pub fn install_legacy_forge(installer: &Path, minecraft_dir: &Path, version_id: &str) -> Result<()> {
+    let invalid = |what: &str| LauncherError::Io { source: std::io::Error::other(format!("Forge-Installer: {what}")) };
+    let profile = read_install_profile(installer)?.ok_or_else(|| invalid("install_profile.json fehlt"))?;
+    let mut info = profile.get("versionInfo").cloned().ok_or_else(|| invalid("versionInfo fehlt"))?;
+    let install = profile.get("install").ok_or_else(|| invalid("install fehlt"))?;
+    let file_path = install.get("filePath").and_then(|v| v.as_str()).ok_or_else(|| invalid("filePath fehlt"))?;
+    let maven = install.get("path").and_then(|v| v.as_str()).ok_or_else(|| invalid("path fehlt"))?;
+    // Forge-Datei in den Bibliotheksordner.
+    let relative = crate::core::maven::MavenCoordinate::parse(maven)?.artifact_path();
+    let destination = minecraft_dir.join("libraries").join(relative);
+    if let Some(parent) = destination.parent() { fs::create_dir_all(parent)?; }
+    let file = fs::File::open(installer)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| LauncherError::Io { source: std::io::Error::other(e.to_string()) })?;
+    {
+        let mut entry = archive.by_name(file_path).map_err(|_| invalid("Forge-Datei im Installer nicht gefunden"))?;
+        let mut out = fs::File::create(&destination)?;
+        std::io::copy(&mut entry, &mut out)?;
+    }
+    // Versionsprofil unter der erwarteten ID ablegen.
+    if let Some(object) = info.as_object_mut() { object.insert("id".to_string(), serde_json::Value::String(version_id.to_string())); }
+    let directory = minecraft_dir.join("versions").join(version_id);
+    fs::create_dir_all(&directory)?;
+    fs::write(directory.join(format!("{version_id}.json")), serde_json::to_vec_pretty(&info).map_err(|e| LauncherError::Io { source: std::io::Error::other(e.to_string()) })?)?;
+    Ok(())
+}
+
 /// Runs a Java-based loader installer.
 ///
 /// # Errors

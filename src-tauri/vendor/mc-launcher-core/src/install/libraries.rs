@@ -52,7 +52,12 @@ pub fn plan_library_downloads_for_platform(
         } else if library.natives.is_none() {
             // Fabric/Quilt libraries only have `name` + `url` (Maven base URL)
             // and no `downloads` block, so build the download from the coordinate.
-            if let Some(base) = &library.url {
+            // Alte Forge-Profile (bis 1.12.2): ohne `url` gilt der Mojang-Bibliotheksserver; die Forge-Datei selbst liegt schon da.
+            let relative_default = MavenCoordinate::parse(&library.name)?.artifact_path();
+            let missing_default = library.url.is_none() && !minecraft_dir.join("libraries").join(&relative_default).is_file();
+            let fallback = if missing_default { Some("https://libraries.minecraft.net/".to_string()) } else { None };
+            if let Some(base) = library.url.as_ref().or(fallback.as_ref()) {
+                let base = &base.replace("http://files.minecraftforge.net/maven", "https://maven.minecraftforge.net").replace("https://files.minecraftforge.net/maven", "https://maven.minecraftforge.net");
                 let relative = MavenCoordinate::parse(&library.name)?.artifact_path();
                 let url = format!(
                     "{}/{}",
