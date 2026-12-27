@@ -70,6 +70,8 @@ const openCurseForgeLink=async()=>{
 };
 
 void listen("curseforge-link",()=>void openCurseForgeLink());
+// Rückkehr per „Zurück“ von einer externen Seite (Seite kommt aus dem Zwischenspeicher): wartenden Link aufnehmen.
+window.addEventListener("pageshow",event=>{ if(event.persisted) void openCurseForgeLink(); });
 
 void openCurseForgeLink();
 

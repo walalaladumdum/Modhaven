@@ -18,6 +18,21 @@ pub(crate) fn handle_curseforge_link(app: &tauri::AppHandle, url: &str) {
     let _ = app.emit("curseforge-link", ());
 }
 
+/// Fängt im Fenster Navigationen zu `curseforge://` ab (Knopf „Installieren“ auf einer CurseForge-Seite): Der Link wird direkt
+/// verarbeitet, die leere Seite (WebKitGTK) entsteht nicht, und das Fenster geht zurück zur App.
+pub(crate) fn navigation_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::<tauri::Wry>::new("modhaven-navigation")
+        .on_navigation(|webview, url| {
+            if url.scheme().eq_ignore_ascii_case("curseforge") {
+                handle_curseforge_link(webview.app_handle(), url.as_str());
+                let _ = webview.eval("(() => { if (history.length > 1) history.back(); else location.href = navigator.userAgent.includes('Windows') ? 'http://tauri.localhost/' : 'tauri://localhost/'; })();");
+                return false;
+            }
+            true
+        })
+        .build()
+}
+
 #[tauri::command]
 pub(crate) fn take_pending_link() -> Option<(String, String)> {
     PENDING_LINK.lock().ok().and_then(|mut pending| pending.take())
