@@ -109,3 +109,4 @@
 .pack-cover img.cover-icon{position:relative;z-index:2;width:auto;height:98px;max-width:72%;object-fit:contain;opacity:1;border-radius:12px;box-shadow:0 8px 26px #0007,0 0 0 1px #ffffff1c}
 .pack-cover .cover-shade{z-index:1}
 .pack-cover .source-badge,.pack-cover .favorite-button,.pack-cover .pack-type{z-index:3}
+.instance-group-title .group-handle{display:inline-block;margin-right:8px;cursor:grab;opacity:.55;touch-action:none}.instance-group-title .group-handle:hover{opacity:1}.instance-group-title.dragging{opacity:.5}.instance-group-title.drop-before{box-shadow:0 -2px 0 var(--green)}.instance-group-title.drop-after{box-shadow:0 2px 0 var(--green)}

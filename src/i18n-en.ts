@@ -250,6 +250,7 @@ export const en: Record<string, string> = {
  "Update-Prüfung für diese ältere Instanz nicht verfügbar.": "Update check is not available for this older instance.",
  "Update-Prüfung fehlgeschlagen: {}": "Update check failed: {0}",
  "Ziehen zum Verschieben": "Drag to move",
+ "Ohne Gruppe": "Ungrouped",
  "Icon ändern": "Change icon",
  "Instanz umbenennen": "Rename instance",
  "Gesperrte CurseForge-Mods manuell herunterladen": "Download blocked CurseForge mods manually",

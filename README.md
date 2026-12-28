@@ -25,7 +25,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Scan for and reconnect a shared instance folder after reinstalling the app or when using Windows/Linux dual boot. App settings and login tokens stay in the current operating system's own configuration/data folders.
 - Export and import Modhaven instance archives, including saves and configuration files.
 - Rename instances and change their icons by clicking the name or icon; move the instance storage location.
-- Reorder instances by dragging the handle on a card and group them (group headings; drop onto another card or heading to move between groups).
+- Reorder instances by dragging the handle on a card and group them (group headings; drop onto another card or heading to move between groups). Group headings, including "Ohne Gruppe" (ungrouped), can be dragged to change the order of the groups.
 - Open the instance folder, export or delete an instance from its settings, which scroll.
 - Show per-instance size and pack statistics; delete instances including their data.
 - Import instances from other launchers (bulk import, icons, open folder).

@@ -12,16 +12,59 @@ import { BlockedMod, InstalledMod, Instance } from "./types";
 import { closeModal, showModal, toast } from "./ui";
 import { render } from "./views";
 
-export const groupMap = () => stored<Record<string, string>>("modhaven.groups", {});
+// Gruppen-Zuordnung wird zwischengespeichert, damit nicht bei jedem groupOf() das JSON neu gelesen wird (Anzeige hing sonst kurz).
+let groupCache: Record<string, string> | null = null;
+export const groupMap = () => groupCache ??= stored<Record<string, string>>("modhaven.groups", {});
 
 export const groupOf = (id: string) => groupMap()[id] || "";
 
-export function setGroup(id: string, name: string) { const map = groupMap(); if (name.trim()) map[id] = name.trim(); else delete map[id]; save("modhaven.groups", map); }
+export function setGroup(id: string, name: string) { const map = { ...groupMap() }; if (name.trim()) map[id] = name.trim(); else delete map[id]; groupCache = map; save("modhaven.groups", map); }
 
-export function groupedList(list: Instance[]) {
+// Reihenfolge der Blöcke: "" ist der Block „Ohne Gruppe“. Nicht gespeicherte Blöcke kommen hinten dran (Standard: ohne Gruppe zuerst).
+export function groupBlocks(list: Instance[]): string[] {
   const names: string[] = [];
   for (const item of list) { const g = groupOf(item.id); if (g && !names.includes(g)) names.push(g); }
-  return [...list.filter(item => !groupOf(item.id)), ...names.flatMap(name => list.filter(item => groupOf(item.id) === name))];
+  const blocks = ["", ...names];
+  const order = stored<string[]>("modhaven.groupOrder", []);
+  const known = order.filter(name => blocks.includes(name));
+  return [...known, ...blocks.filter(name => !known.includes(name))];
+}
+
+export function groupedList(list: Instance[]) {
+  return groupBlocks(list).flatMap(name => list.filter(item => groupOf(item.id) === name));
+}
+
+// Gruppen-Überschrift ziehen: verschiebt den ganzen Block (auch „Ohne Gruppe“).
+export function startGroupDrag(event: PointerEvent, name: string) {
+  event.preventDefault();
+  const handle = event.currentTarget as HTMLElement;
+  const title = handle.closest<HTMLElement>(".instance-group-title"); if (!title) return;
+  handle.setPointerCapture(event.pointerId);
+  title.classList.add("dragging"); document.body.style.userSelect = "none";
+  let target = ""; let hasTarget = false; let after = false; let targetEl: HTMLElement | null = null;
+  const clear = () => document.querySelectorAll(".drop-before,.drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+  const move = (e: PointerEvent) => {
+    clear(); hasTarget = false; targetEl = null;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".instance-card,.instance-group-title");
+    if (!el) return;
+    const isCard = el.classList.contains("instance-card");
+    const name2 = isCard ? groupOf(el.dataset.cardId || "") : el.dataset.groupTitle || "";
+    if (name2 === name) return;
+    target = name2; hasTarget = true; targetEl = el;
+    const r = el.getBoundingClientRect();
+    after = isCard && (instanceViewMode === "tiles" ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2);
+    el.classList.add(after ? "drop-after" : "drop-before");
+  };
+  const up = () => {
+    handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+    title.classList.remove("dragging"); document.body.style.userSelect = ""; clear();
+    if (!hasTarget || !targetEl) return;
+    const blocks = groupBlocks(instances()).filter(entry => entry !== name);
+    const index = blocks.indexOf(target);
+    blocks.splice(index < 0 ? blocks.length : after ? index + 1 : index, 0, name);
+    save("modhaven.groupOrder", blocks); renderInstances();
+  };
+  handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
 }
 
 export function startInstanceDrag(event: PointerEvent, id: string) {
@@ -74,12 +117,21 @@ export function showInstanceSize(id:string){
   if(element&&size)element.textContent=`▤ Größe: ${fmtBytes(size.bytes)}`;
 }
 
+const blockedCounts: Record<string, { missing: number; at: number }> = {};
+
+function showBlockedButton(id: string, missing: number) {
+  const button = document.querySelector<HTMLButtonElement>(`[data-instance-blocked="${CSS.escape(id)}"]`);
+  if (button && missing > 0) { button.hidden = false; button.textContent = `Fehlende Mods (${missing})`; }
+}
+
 export function fillBlockedModButtons(){
   for(const instance of instances()){
+    const cached=blockedCounts[instance.id];
+    if(cached){showBlockedButton(instance.id,cached.missing);if(cached.missing===0&&Date.now()-cached.at<30000)continue;}
     void invoke<BlockedMod[]>("get_blocked_mods",{instanceId:instance.id}).then(items=>{
       const missing=items.filter(item=>!item.present).length;
-      const button=document.querySelector<HTMLButtonElement>(`[data-instance-blocked="${CSS.escape(instance.id)}"]`);
-      if(button&&missing>0){button.hidden=false;button.textContent=`Fehlende Mods (${missing})`;}
+      blockedCounts[instance.id]={missing,at:Date.now()};
+      showBlockedButton(instance.id,missing);
     }).catch(()=>{});
   }
 }
@@ -162,10 +214,11 @@ export function renderInstances() {
     grid.querySelector("#empty-import-launcher")!.addEventListener("click", importFromLauncherDialog);
     return;
   }
-  let lastGroup = "";
+  let lastGroup: string | null = null;
+  const hasGroups = list.some(item => groupOf(item.id));
   grid.innerHTML = `<div class="instances-list mode-${instanceViewMode}">${instanceViewMode === "table" ? `<div class="instance-table-head"><span></span><span></span><span>Name</span><span>Details</span><span>Spielzeit</span><span>Größe</span><span></span></div>` : ""}${groupedList(list).map(i => {
     const group = groupOf(i.id);
-    const heading = group && group !== lastGroup ? `<h3 class="instance-group-title" data-group-title="${esc(group)}">${esc(group)}</h3>` : "";
+    const heading = (group || hasGroups) && group !== lastGroup ? `<h3 class="instance-group-title${group ? "" : " ungrouped"}" data-group-title="${esc(group)}"><span class="group-handle" data-group-drag="${esc(group)}" title="Ziehen zum Verschieben">⋮⋮</span>${esc(group || "Ohne Gruppe")}</h3>` : "";
     lastGroup = group;
     const update=packUpdateStates[i.id];
     const updateText=update?.status==="loading"?"Prüfe Modpack-Version …":update?.status==="current"?"Modpack ist aktuell.":update?.status==="available"?`Neue Pack-Version: ${esc(update.update?.latestLabel||"")}${update.update?.gameVersion?` · MC ${esc(update.update.gameVersion)}`:""}${update.update?.loader?` · ${esc(update.update.loader)}`:""}`:update?.status==="untracked"?"Update-Prüfung für diese ältere Instanz nicht verfügbar.":update?.status==="error"?`Update-Prüfung fehlgeschlagen: ${esc(update.error||"")}`:"";
@@ -182,6 +235,7 @@ export function renderInstances() {
   grid.querySelectorAll<HTMLButtonElement>("[data-link-pack]").forEach(button=>button.addEventListener("click",()=>{const target=list.find(x=>x.id===button.dataset.linkPack);if(target)linkPackDialog(target);}));
   Object.keys(launchStates).forEach(applyLaunchState);
   fillInstanceSizes();
+  grid.querySelectorAll<HTMLElement>("[data-group-drag]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startGroupDrag(event as PointerEvent,handle.dataset.groupDrag||""));});
   grid.querySelectorAll<HTMLElement>("[data-drag-id]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startInstanceDrag(event as PointerEvent,handle.dataset.dragId||""));});
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-rename]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceRename); if(i) renameInstance(i); }));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-icon]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceIcon); if(i) changeInstanceIcon(i); }));
