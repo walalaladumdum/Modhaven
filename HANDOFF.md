@@ -99,6 +99,8 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 - Instanzgruppen: Die Überschriften (auch „Ohne Gruppe“, sobald es Gruppen gibt) lassen sich per „⋮⋮“ ziehen; Reihenfolge in localStorage `modhaven.groupOrder` (`groupBlocks`, `startGroupDrag` in `instances.ts`). Gegen kurzes Einfrieren beim Gruppenwechsel: `groupMap` wird zwischengespeichert, „Fehlende Mods“-Abfragen werden gemerkt (`blockedCounts`). Ungetestet.
 
+- Tray/Beenden/Install-Link: Strg+Q (Cmd+Q) beendet die App (`quit_app`, Handler in `main.ts`, nur auf der App-Seite). Tray-Menü „Modhaven anzeigen / ausblenden“ und Linksklick schalten um (`toggle_main_window`, `window.rs`). `curseforge://`-Navigation (`navigation_plugin`): nach dem Abfangen navigiert das Fenster direkt zur App-URL (statt `history.back()`), die beim Start den wartenden Link aufnimmt und den Installationsdialog öffnet (App lädt neu). Ungetestet.
+
 ## Geplante Funktionen (noch nicht begonnen; erst nach dem Merge von `refactor-module-3`, je auf eigenem Branch)
 
 - **Kategorie-Suche für Modpacks:** Auswahlfeld „Kategorie“ neben Version und Loader, gemeinsame Liste (Abenteuer/RPG, Quests, Magie, Technik, Kampf, Multiplayer, Skyblock, Hardcore, Leichtgewicht, Groß), eine Kategorie gleichzeitig. Modrinth: Filter `categories:…` in den Facetten; CurseForge: `categoryId`, Liste per `/v1/categories?gameId=432&classId=4471` abfragen und nach Namen zuordnen. Wo ein Anbieter keine Entsprechung hat, wird er bei dieser Auswahl nicht abgefragt. Später auch für die Mod-Suche.

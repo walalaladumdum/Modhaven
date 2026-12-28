@@ -76,6 +76,9 @@ window.addEventListener("pageshow",event=>{ if(event.persisted) void openCurseFo
 
 void openCurseForgeLink();
 
+// Strg+Q (macOS: Cmd+Q) beendet Modhaven ganz, auch wenn „Im Tray weiterlaufen“ aktiv ist.
+window.addEventListener("keydown",event=>{ if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="q"){ event.preventDefault(); void invoke("quit_app").catch(()=>{}); } });
+
 void listen("cli-action",()=>void processCliActions());
 
 void processCliActions();

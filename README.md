@@ -39,7 +39,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Download Mojang's Java runtime automatically when no suitable Java is found. It is stored next to `instances` and `shared` (`runtime/<name>-<platform>`, e.g. `java-runtime-delta-windows-x64`) and compared with Mojang's current build at launch (at most every 12 hours), so Java security updates are picked up automatically.
 - Show instances as tiles, a list or a table. Favorites and comparison are reached from the search page instead of the sidebar.
 - Recover from a WebView2 that fails to start: the window is reloaded after 10 s and Modhaven restarts itself once if the interface still does not respond.
-- Run in the system tray, optionally keeping Modhaven running when the window is closed. Only one Modhaven instance runs at a time.
+- Run in the system tray, optionally keeping Modhaven running when the window is closed. Only one Modhaven instance runs at a time. The tray menu (and a left click on the icon where supported) shows or hides the window; Ctrl+Q quits Modhaven completely.
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
 - Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
 - Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Daten` beside it.

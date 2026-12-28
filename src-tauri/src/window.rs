@@ -25,7 +25,12 @@ pub(crate) fn navigation_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .on_navigation(|webview, url| {
             if url.scheme().eq_ignore_ascii_case("curseforge") {
                 handle_curseforge_link(webview.app_handle(), url.as_str());
-                let _ = webview.eval("(() => { if (history.length > 1) history.back(); else location.href = navigator.userAgent.includes('Windows') ? 'http://tauri.localhost/' : 'tauri://localhost/'; })();");
+                // Zurück zur App (nicht history.back(): auf WebKitGTK bleibt die CurseForge-Seite sonst stehen und nichts passiert sichtbar).
+                // Beim Laden nimmt die App den wartenden Link auf und öffnet den Installationsdialog.
+                let app_url = if cfg!(debug_assertions) { webview.app_handle().config().build.dev_url.clone() } else { None }
+                    .unwrap_or_else(|| tauri::Url::parse(if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" }).expect("gültige URL"));
+                let window = webview.clone();
+                std::thread::spawn(move || { let _ = window.navigate(app_url); });
                 return false;
             }
             true
@@ -57,7 +62,7 @@ pub(crate) struct TrayItems(pub(crate) tauri::menu::MenuItem<tauri::Wry>, pub(cr
 #[tauri::command]
 pub(crate) fn set_tray_language(items: tauri::State<'_, TrayItems>, lang: String) {
     UI_LANG.store(if lang == "de" { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
-    let (show, quit) = if lang == "de" { ("Modhaven öffnen", "Beenden") } else { ("Open Modhaven", "Quit") };
+    let (show, quit) = if lang == "de" { ("Modhaven anzeigen / ausblenden", "Beenden") } else { ("Show / hide Modhaven", "Quit") };
     let _ = items.0.set_text(show);
     let _ = items.1.set_text(quit);
 }
@@ -70,6 +75,15 @@ pub(crate) fn quiet_launch(app: &tauri::AppHandle, cli: &CliArgs) -> bool {
 
 #[tauri::command]
 pub(crate) fn show_window(app: tauri::AppHandle) { show_main_window(&app); }
+
+/// Zeigt das Fenster, wenn es verborgen oder minimiert ist, sonst blendet es es aus (Tray-Symbol und -Menü).
+pub(crate) fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) { let _ = window.hide(); } else { show_main_window(app); }
+}
+
+#[tauri::command]
+pub(crate) fn quit_app(app: tauri::AppHandle) { app.exit(0); }
 
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
