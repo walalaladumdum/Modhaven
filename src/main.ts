@@ -46,8 +46,9 @@ document.addEventListener("click",event=>{
 
 let startOnDiscover=false;
 
-if (localStorage.getItem("modhaven.returnFromProvider") === "1") {
-  startOnDiscover=true;
+const returnFromProvider = localStorage.getItem("modhaven.returnFromProvider");
+if (returnFromProvider) {
+  startOnDiscover = returnFromProvider === "1";
   localStorage.removeItem("modhaven.returnFromProvider");
   window.history.replaceState({}, "", "/");
 }

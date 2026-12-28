@@ -12,7 +12,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Install supported modpacks as separate Minecraft instances, or create a custom instance.
 - Add, update, and remove compatible mods, resource packs, and shaders. A separate "Add" menu suggests well-known mods (Sodium, JEI, Mouse Tweaks, …) that fit the instance's Minecraft version and loader; the search field in the content dialog only filters what is already installed.
 - Required dependencies of a mod are installed automatically (Modrinth `required`, CurseForge relation type 3).
-- Search a mod, see which Minecraft versions and loaders it supports, and install it into a new instance ("Mod suchen" on the instances page).
+- Search a mod, see which Minecraft versions and loaders it supports, and install it into a new instance ("Mod suchen" on the instances page). A button opens the mod's Modrinth/CurseForge page inside Modhaven, like for modpacks.
 - Enable or disable individual mods without deleting their files.
 - Check for newer versions of installed modpacks; updates are not applied automatically.
 - Configure Java and memory separately for each instance.

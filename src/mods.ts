@@ -53,8 +53,9 @@ export async function findModDetail(mod: Pack, back: () => void) {
     <div class="mod-section-title">In neue Instanz installieren</div>
     <div class="form-columns"><label><span class="field-label">Minecraft-Version</span><select class="text-field" id="fm-version">${compat.map(item => `<option value="${esc(item.gameVersion)}">${esc(item.gameVersion)}</option>`).join("")}</select></label><label><span class="field-label">Modloader</span><select class="text-field" id="fm-loader"></select></label></div>
     <label class="field-label" for="fm-name">Name der Instanz</label><input class="text-field" id="fm-name" maxlength="48">
-    <div class="modal-actions split"><button class="button secondary" id="fm-back">← Zurück zur Suche</button><button class="button primary" id="fm-create">Instanz erstellen und installieren</button></div>`;
+    <div class="modal-actions split"><button class="button secondary" id="fm-back">← Zurück zur Suche</button><button class="button secondary" id="fm-visit">Anbieter-Seite öffnen</button><button class="button primary" id="fm-create">Instanz erstellen und installieren</button></div>`;
   host.querySelector("#fm-back")!.addEventListener("click", back);
+  host.querySelector("#fm-visit")!.addEventListener("click", () => { localStorage.setItem("modhaven.returnFromProvider", "mods"); closeModal(); window.location.assign(mod.url); });
   const versionSelect = host.querySelector<HTMLSelectElement>("#fm-version")!;
   const loaderSelect = host.querySelector<HTMLSelectElement>("#fm-loader")!;
   const nameInput = host.querySelector<HTMLInputElement>("#fm-name")!;

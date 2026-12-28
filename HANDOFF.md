@@ -95,6 +95,8 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Gesperrte Mods (Windows, Firefox): Eine Mod im Downloads-Ordner wurde trotz gleichem Dateinamen nicht gefunden (Datei neu, 1,42 MB, Name und Fingerabdruck stehen in `modhaven-blocked-mods.json`). Der Link öffnet jetzt `<Projektseite>/download/<Datei-ID>` (wie Prism), die Suche schließt ältere Dateien nicht mehr aus, und `blocked.rs` schreibt „Gesperrte Mod …“-Zeilen ins Log (Ordner, Grund, Kopierfehler). Zu prüfen: Log nach neuem Test.
 - Windows: Nach „Zurück zu Modhaven“ von einer Modrinth-/CurseForge-Seite lädt die App neu (Entdecken beginnt von vorn); unter Linux bleibt der Zustand. Möglich: Seite in zweitem Fenster öffnen oder Ansicht merken.
 
+- Mod-Vorschau: Im Mod-Detaildialog (`findModDetail`, `src/mods.ts`) öffnet „Anbieter-Seite öffnen“ die Mod-Seite im Modhaven-Fenster (wie bei Modpacks, `modhaven.returnFromProvider` = `mods`, Rückkehr zur Instanzen-Seite statt Entdecken, siehe `main.ts`). Eine eigene Vorschau (Galerie/Beschreibung per API) wurde bewusst verworfen, damit es zu den Modpacks passt. Ungetestet.
+
 ## Geplante Funktionen (noch nicht begonnen; erst nach dem Merge von `refactor-module-3`, je auf eigenem Branch)
 
 - **Kategorie-Suche für Modpacks:** Auswahlfeld „Kategorie“ neben Version und Loader, gemeinsame Liste (Abenteuer/RPG, Quests, Magie, Technik, Kampf, Multiplayer, Skyblock, Hardcore, Leichtgewicht, Groß), eine Kategorie gleichzeitig. Modrinth: Filter `categories:…` in den Facetten; CurseForge: `categoryId`, Liste per `/v1/categories?gameId=432&classId=4471` abfragen und nach Namen zuordnen. Wo ein Anbieter keine Entsprechung hat, wird er bei dieser Auswahl nicht abgefragt. Später auch für die Mod-Suche.
