@@ -142,8 +142,19 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
         if target_name.is_empty() || target_name.contains(['/', '\\']) { log_info(&app, format!("Gesperrte Mod {}: ungültiger Zieldateiname \"{target_name}\".", item.name)); continue; }
         let target_dir = content_dir(&base, &item.kind);
         let _ = fs::create_dir_all(&target_dir);
-        match fs::copy(&candidate.1, target_dir.join(&target_name)) {
-            Ok(_) => { log_info(&app, format!("Gesperrte Mod {} aus {} übernommen.", item.name, candidate.1.display())); updates.push((item.project_id.clone(), item.file_id.clone(), target_name)); }
+        let target_path = target_dir.join(&target_name);
+        match fs::copy(&candidate.1, &target_path) {
+            Ok(copied) => {
+                log_info(&app, format!("Gesperrte Mod {} aus {} übernommen.", item.name, candidate.1.display()));
+                // Die Datei wird verschoben, nicht nur kopiert: Das Original im Downloads-Ordner wird erst gelöscht, wenn die Kopie vollständig ist.
+                if fs::metadata(&target_path).map(|m| m.len() == copied).unwrap_or(false) {
+                    match fs::remove_file(&candidate.1) {
+                        Ok(()) => log_info(&app, format!("Original aus dem Downloads-Ordner entfernt: {}", candidate.1.display())),
+                        Err(error) => log_info(&app, format!("Original im Downloads-Ordner konnte nicht entfernt werden ({}): {error}", candidate.1.display())),
+                    }
+                }
+                updates.push((item.project_id.clone(), item.file_id.clone(), target_name));
+            }
             Err(error) => log_info(&app, format!("Gesperrte Mod {}: Kopieren aus {} fehlgeschlagen ({error}).", item.name, candidate.1.display())),
         }
     }
