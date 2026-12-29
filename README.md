@@ -103,7 +103,7 @@ Build output is written under `src-tauri/target/` and `release/` and is intentio
 Packages are available on the [Releases](https://github.com/walalaladumdum/Modhaven/releases) page (`…-Debian-Ubuntu-x86_64.deb`, `…-Fedora-x86_64.rpm`, `…-Linux-x86_64.AppImage`). On Arch Linux you can build a package from `packaging/linux/arch/` with `makepkg -si`:
 
 - `modhaven-git` builds the latest commit, `modhaven` the latest release, `modhaven-bin` installs the release `.deb`.
-- For a manual install, copy `packaging/linux/Modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`).
+- For a manual install without a package manager, run `./packaging/linux/install-local.sh` after `pnpm tauri build` (or pass the path to a `modhaven` binary). It installs the binary, the desktop entry and the icons into `~/.local` for the current user; `./packaging/linux/install-local.sh --uninstall` removes them again.
 
 **Notes**
 
