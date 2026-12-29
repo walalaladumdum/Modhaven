@@ -14,14 +14,14 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 ## Linux (Arch, Ubuntu, Fedora, Mint)
 
-- [ ] CurseForge-Seite: Installieren-Knopf führt zurück zur App und öffnet den Installationsdialog (vorher leere Seite).
+- [x] CurseForge-Seite: Installieren-Knopf führt zurück zur App und öffnet den Installationsdialog (vorher leere Seite).
 - [ ] Grüne Leiste „Zurück zu Modhaven“ verschwindet in der App.
 - [ ] Forge-1.12.2-Modpack und Java 8 (siehe oben).
-- [ ] Strg+Q beendet Modhaven; Tray-Menü „Modhaven anzeigen / ausblenden“ schaltet um (bei Tray-Symbol ohne Klick-Ereignisse nur über das Menü).
+- [x] Strg+Q beendet Modhaven; Tray-Menü „Modhaven anzeigen / ausblenden“ schaltet um (bei Tray-Symbol ohne Klick-Ereignisse nur über das Menü).
 - [ ] Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [ ] Modpack-Installation auf Ubuntu, Fedora und Mint (bisher nur Start bestätigt).
 - [ ] AppImage starten.
-- [ ] `curseforge://`-Link im Browser öffnen: startet Modhaven bzw. öffnet den Installationsdialog? Besonders unter KDE, wo beim Start `xdg-mime: qtpaths: Kommando nicht gefunden` erscheint (harmlos, aber prüfen, ob die Eintragung trotzdem klappt).
+- [x] `curseforge://`-Link im Browser öffnen: startet Modhaven bzw. öffnet den Installationsdialog? Besonders unter KDE, wo beim Start `xdg-mime: qtpaths: Kommando nicht gefunden` erscheint (harmlos, aber prüfen, ob die Eintragung trotzdem klappt).
 - [ ] Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
 - [ ] Weitere Distributionen (z. B. Zorin).
 - [ ] DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
