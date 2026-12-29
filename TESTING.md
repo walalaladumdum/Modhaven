@@ -16,7 +16,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 ## Linux (Arch, Ubuntu, Fedora, Mint)
 
-- [ ] Grüne Leiste „Zurück zu Modhaven“ verschwindet in der App.
+- [x] Grüne Leiste „Zurück zu Modhaven“ verschwindet in der App.
 - [ ] Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
 - [ ] Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [ ] Modpack-Installation auf Ubuntu, Fedora und Mint (in VMs nicht testbar, blockiert nichts; auf Arch geprüft).
