@@ -1,5 +1,5 @@
 // Seiten „Log“ und „Einstellungen“.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { openMicrosoftDialog } from "./account";
 import { applyTheme, closeToTray, currentTheme, environmentVariablesToText, esc, javaFolderExample, keyName, parseEnvironmentVariables, plain, syncCategories, themes, view } from "./core";
 import { languageChoice, setLanguageChoice, tr } from "./i18n";

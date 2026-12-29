@@ -1,5 +1,5 @@
 // Meldungen und Dialograhmen.
-import { invoke } from "@tauri-apps/api/core";
+import { logUiMessage } from "./errorlog";
 import { modalHost, toastHost } from "./core";
 
 let toastTimer = 0;
@@ -8,7 +8,7 @@ const errorPattern = /nicht|fehl|fehler|konnte|ung[üu]ltig|abgebrochen|error|fa
 // Jede Einblendung landet auch im Log. Fehler bleiben länger sichtbar (je nach Textlänge), Mauszeiger darüber hält sie fest, Klick schließt.
 export function toast(message: string) {
   const isError = errorPattern.test(message);
-  void invoke("log_ui_message", { error: isError, message }).catch(() => {});
+  logUiMessage(isError, message);
   toastHost.textContent = message; toastHost.classList.add("visible");
   window.clearTimeout(toastTimer);
   const arm = (ms: number) => { window.clearTimeout(toastTimer); toastTimer = window.setTimeout(() => toastHost.classList.remove("visible"), ms); };

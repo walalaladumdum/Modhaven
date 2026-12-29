@@ -1,5 +1,5 @@
 // Spielstart und laufende Instanzen.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { openMicrosoftDialog } from "./account";
 import { esc, instances, keyName, modalHost } from "./core";

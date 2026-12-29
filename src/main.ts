@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { listen } from "@tauri-apps/api/event";
 import { refreshAuthStatus } from "./account";
 import { closeToTray, instanceName, instances, keyName, modalHost, save } from "./core";

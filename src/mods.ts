@@ -1,5 +1,5 @@
 // Mods, Ressourcenpakete und Shader einer Instanz.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { esc, fmt, instanceName, instances, key, keyName, modalHost, save } from "./core";
 import { identifyTried } from "./instances";
 import { prepareInstance } from "./launch";

@@ -1,5 +1,5 @@
 // Instanz-Einstellungen, Speicherort, Modpack-Verknüpfung, Export, neue Instanz.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { environmentVariablesToText, esc, gbToMb, instanceName, instances, keyName, mbToGb, modalHost, parseEnvironmentVariables, save } from "./core";
 import { tr } from "./i18n";
 import { confirmDeleteInstance, groupMap, groupOf, renderInstances, setGroup } from "./instances";

@@ -1,5 +1,5 @@
 // Entdecken: Suche, Karten, Details, Favoriten, Vergleich.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { compare, compareName, esc, favoriteName, favorites, fmt, key, keyName, modalHost, save, searchVersions, stored } from "./core";
 import { currentLang } from "./i18n";
 import { install } from "./importing";

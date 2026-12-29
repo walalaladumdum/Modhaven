@@ -1,5 +1,5 @@
 // Import und Installation von Modpacks.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { esc, instanceName, instances, keyName, modalHost, save } from "./core";
 import { fmtBytes, storePack } from "./discover";
 import { tr } from "./i18n";

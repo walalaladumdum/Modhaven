@@ -1,5 +1,5 @@
 // Instanzliste: Kacheln, Gruppen, Größen, Symbole, Löschen, Umbenennen.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { esc, fmtPlaytime, instanceName, instances, keyName, modalHost, plain, save, stored } from "./core";
 import { fmtBytes } from "./discover";
 import { tr } from "./i18n";

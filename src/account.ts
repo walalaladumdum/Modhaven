@@ -1,5 +1,5 @@
 // Microsoft-Anmeldung.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./errorlog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { esc, modalHost } from "./core";
 import { AuthProfile, AuthStatus } from "./types";
