@@ -5,11 +5,11 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 ## Windows
 
-- [ ] CurseForge-Modpack-Seite: Gibt es dort einen Installieren-Knopf? Wenn ja: Klick führt zurück zu Modhaven und öffnet den Installationsdialog.
-- [ ] „Zurück zu Modhaven“ von einer Modrinth-/CurseForge-Seite (lädt die App neu, bekannt).
+- [x] CurseForge-Modpack-Seite: Gibt es dort einen Installieren-Knopf? Wenn ja: Klick führt zurück zu Modhaven und öffnet den Installationsdialog.
+- [x] „Zurück zu Modhaven“ von einer Modrinth-/CurseForge-Seite (lädt die App neu, bekannt).
 - [ ] Gesperrte Mods: Modpack neu installieren, Dialog „Fehlende Mods“; bei einer nicht gefundenen Mod die Log-Zeilen „Gesperrte Mod …“ schicken (`PlayerAnimationLibMerged-1.3.1-mc.26.x.jar`, Firefox).
-- [ ] Forge-1.12.2-Modpack installieren und starten (neuer Installer für alte Forge-Versionen).
-- [ ] Java 8: ohne installiertes Java 8 ein Modpack bis 1.16 starten (lädt Temurin 8 nach `runtime/temurin-8-…`; wenn der Download scheitert, steht der Grund im Log).
+- [x] Forge-1.12.2-Modpack installieren und starten (neuer Installer für alte Forge-Versionen).
+- [x] Java 8: ohne installiertes Java 8 ein Modpack bis 1.16 starten (lädt Temurin 8 nach `runtime/temurin-8-…`; wenn der Download scheitert, steht der Grund im Log).
 - [ ] Geräte-Code beim Anmelden wird automatisch kopiert.
 
 ## Linux (Arch, Ubuntu, Fedora, Mint)
@@ -28,11 +28,11 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 ## Beide Systeme
 
-- [ ] modrinth://-Links: Auf einer Modrinth-Modpack-Seite in Modhaven „Installieren“ klicken: kommt der Installationsdialog? Dasselbe bei einer einzelnen Mod (Mod-Dialog). Ein Shader/Ressourcenpaket zeigt nur einen Hinweis.
-- [ ] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven (Windows und Linux); aus: Modrinth-App bekommt ihn wieder.
+- [x] modrinth://-Links: Auf einer Modrinth-Modpack-Seite in Modhaven „Installieren“ klicken: kommt der Installationsdialog? Dasselbe bei einer einzelnen Mod (Mod-Dialog). Ein Shader/Ressourcenpaket zeigt nur einen Hinweis.
+- [x] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven (Windows und Linux); aus: Modrinth-App bekommt ihn wieder.
 
-- [ ] Instanzgruppen: Überschriften („Ohne Gruppe“ eingeschlossen) per „⋮⋮“ verschieben; Gruppenwechsel friert nicht mehr ein.
-- [ ] Mod suchen → Detail → „Anbieter-Seite öffnen“ und zurück.
+- [y] Instanzgruppen: Überschriften („Ohne Gruppe“ eingeschlossen) per „⋮⋮“ verschieben; Gruppenwechsel friert nicht mehr ein.
+- [x] Mod suchen → Detail → „Anbieter-Seite öffnen“ und zurück.
 - [ ] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
 
 ## Bekannt und bewusst offen
