@@ -28,6 +28,36 @@ pub(crate) async fn get_curseforge_pack(addon_id: String, curseforge_key: String
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ModrinthTarget { pub(crate) kind: String, pub(crate) pack: Pack }
+
+/// Schlägt ein Modrinth-Projekt aus einem modrinth://-Link nach (Art: mod, modpack, resourcepack, shader, …).
+#[tauri::command]
+pub(crate) async fn get_modrinth_project(slug: String) -> Result<ModrinthTarget, String> {
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
+    let project: Value = client.get(format!("https://api.modrinth.com/v2/project/{slug}")).send().await.map_err(|e| format!("Modrinth: {e}"))?
+        .error_for_status().map_err(|e| format!("Modrinth: {e}"))?.json().await.map_err(|e| e.to_string())?;
+    let kind = text(&project, "project_type");
+    let slug = text(&project, "slug");
+    Ok(ModrinthTarget {
+        pack: Pack {
+            source: "Modrinth".into(),
+            id: text(&project, "id"),
+            slug: slug.clone(),
+            title: text(&project, "title"),
+            description: text(&project, "description"),
+            icon: text(&project, "icon_url"),
+            url: format!("https://modrinth.com/{kind}/{slug}"),
+            downloads: number(&project, "downloads"),
+            version: project.get("game_versions").and_then(Value::as_array).and_then(|a| a.last()).and_then(Value::as_str).unwrap_or_default().to_string(),
+            loader: String::new(),
+            score: number(&project, "downloads"),
+        },
+        kind,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct PackStats { pub(crate) mod_count: u32, pub(crate) mods_bytes: u64, pub(crate) overrides_bytes: u64 }
 
 /// Liest die Mod-Liste eines Modpack-Archivs und ermittelt Anzahl und Gesamtgröße.

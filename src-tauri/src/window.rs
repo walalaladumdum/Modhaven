@@ -1,8 +1,52 @@
-//! Fenster, Tray, Deep-Link (curseforge://).
+//! Fenster, Tray, Deep-Link (curseforge://, modrinth://).
 
 use crate::*;
 
 pub(crate) static PENDING_LINK: Mutex<Option<(String, String)>> = Mutex::new(None);
+pub(crate) static PENDING_MODRINTH: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Verarbeitet modrinth://<Art>/<Name>, z. B. modrinth://mod/fabulously-optimized (Modrinth nutzt "mod" auch für Modpacks;
+/// die tatsächliche Art liefert erst die Schnittstelle).
+pub(crate) fn handle_modrinth_link(app: &tauri::AppHandle, url: &str) {
+    if !url.to_ascii_lowercase().starts_with("modrinth:") { return; }
+    let rest = url["modrinth:".len()..].trim_start_matches('/');
+    let mut parts = rest.split(['/', '?', '#']);
+    let kind = parts.next().unwrap_or("").to_ascii_lowercase();
+    let slug = parts.next().unwrap_or("").to_string();
+    if !["mod", "modpack", "resourcepack", "shader", "datapack", "plugin"].contains(&kind.as_str()) { return; }
+    if slug.is_empty() || slug.len() > 64 || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { return; }
+    if let Ok(mut pending) = PENDING_MODRINTH.lock() { *pending = Some((kind, slug)); }
+    show_main_window(app);
+    let _ = app.emit("modrinth-link", ());
+}
+
+#[tauri::command]
+pub(crate) fn take_pending_modrinth_link() -> Option<(String, String)> {
+    PENDING_MODRINTH.lock().ok().and_then(|mut pending| pending.take())
+}
+
+/// Ob modrinth://-Links vom Betriebssystem an Modhaven gehen (Windows/Linux, standardmäßig aus, damit die Modrinth-App sie behält).
+pub(crate) fn apply_modrinth_registration(app: &tauri::AppHandle) {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        let enabled = settings_read(app).get("modrinthLinks").and_then(Value::as_bool).unwrap_or(false);
+        let result = if enabled { app.deep_link().register("modrinth") } else if app.deep_link().is_registered("modrinth").unwrap_or(false) { app.deep_link().unregister("modrinth") } else { Ok(()) };
+        if let Err(error) = result { log_error(app, format!("modrinth://-Links: Registrierung fehlgeschlagen: {error}")); }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = app;
+}
+
+#[tauri::command]
+pub(crate) fn get_modrinth_links(app: tauri::AppHandle) -> bool { settings_read(&app).get("modrinthLinks").and_then(Value::as_bool).unwrap_or(false) }
+
+#[tauri::command]
+pub(crate) fn set_modrinth_links(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    settings_set(&app, "modrinthLinks", Value::Bool(enabled))?;
+    apply_modrinth_registration(&app);
+    Ok(())
+}
 
 /// Verarbeitet curseforge://install?addonId=...&fileId=...
 pub(crate) fn handle_curseforge_link(app: &tauri::AppHandle, url: &str) {
@@ -23,8 +67,9 @@ pub(crate) fn handle_curseforge_link(app: &tauri::AppHandle, url: &str) {
 pub(crate) fn navigation_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("modhaven-navigation")
         .on_navigation(|webview, url| {
-            if url.scheme().eq_ignore_ascii_case("curseforge") {
-                handle_curseforge_link(webview.app_handle(), url.as_str());
+            let curseforge = url.scheme().eq_ignore_ascii_case("curseforge");
+            if curseforge || url.scheme().eq_ignore_ascii_case("modrinth") {
+                if curseforge { handle_curseforge_link(webview.app_handle(), url.as_str()); } else { handle_modrinth_link(webview.app_handle(), url.as_str()); }
                 // Zurück zur App (nicht history.back(): auf WebKitGTK bleibt die CurseForge-Seite sonst stehen und nichts passiert sichtbar).
                 // Beim Laden nimmt die App den wartenden Link auf und öffnet den Installationsdialog.
                 let app_url = if cfg!(debug_assertions) { webview.app_handle().config().build.dev_url.clone() } else { None }

@@ -4,6 +4,7 @@ import { refreshAuthStatus } from "./account";
 import { closeToTray, instanceName, instances, keyName, modalHost, save } from "./core";
 import { currentLang } from "./i18n";
 import { install } from "./importing";
+import { findModDetail } from "./mods";
 import { renderInstances } from "./instances";
 import { applyLaunchState, launchStates, openBlockedModsDialog, processCliActions } from "./launch";
 import { activePage, importProgress, packProgressHandler, setActivePage, setCloseToTrayDefault } from "./state";
@@ -72,11 +73,24 @@ const openCurseForgeLink=async()=>{
   catch(error){toast(`CurseForge-Link konnte nicht geöffnet werden: ${error}`);}
 };
 
+const openModrinthLink=async()=>{
+  const link=await invoke<[string,string]|null>("take_pending_modrinth_link").catch(()=>null);
+  if(!link)return;
+  try{
+    const target=await invoke<{kind:string;pack:Pack}>("get_modrinth_project",{slug:link[1]});
+    if(target.kind==="modpack")install(target.pack);
+    else if(target.kind==="mod")void findModDetail(target.pack,closeModal);
+    else toast(`Modrinth-Link: „${target.pack.title}“ ist ein ${target.kind}. Modhaven öffnet über Links nur Modpacks und Mods; suche es über „Mod suchen“.`);
+  }catch(error){toast(`Modrinth-Link konnte nicht geöffnet werden: ${error}`);}
+};
+
 void listen("curseforge-link",()=>void openCurseForgeLink());
+void listen("modrinth-link",()=>void openModrinthLink());
 // Rückkehr per „Zurück“ von einer externen Seite (Seite kommt aus dem Zwischenspeicher): wartenden Link aufnehmen.
-window.addEventListener("pageshow",event=>{ if(event.persisted) void openCurseForgeLink(); });
+window.addEventListener("pageshow",event=>{ if(event.persisted){ void openCurseForgeLink(); void openModrinthLink(); } });
 
 void openCurseForgeLink();
+void openModrinthLink();
 
 // Strg+Q (macOS: Cmd+Q) beendet Modhaven ganz, auch wenn „Im Tray weiterlaufen“ aktiv ist.
 window.addEventListener("keydown",event=>{ if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="q"){ event.preventDefault(); void invoke("quit_app").catch(()=>{}); } });

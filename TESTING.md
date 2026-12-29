@@ -28,6 +28,9 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 ## Beide Systeme
 
+- [ ] modrinth://-Links: Auf einer Modrinth-Modpack-Seite in Modhaven „Installieren“ klicken: kommt der Installationsdialog? Dasselbe bei einer einzelnen Mod (Mod-Dialog). Ein Shader/Ressourcenpaket zeigt nur einen Hinweis.
+- [ ] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven (Windows und Linux); aus: Modrinth-App bekommt ihn wieder.
+
 - [ ] Instanzgruppen: Überschriften („Ohne Gruppe“ eingeschlossen) per „⋮⋮“ verschieben; Gruppenwechsel friert nicht mehr ein.
 - [ ] Mod suchen → Detail → „Anbieter-Seite öffnen“ und zurück.
 - [ ] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
