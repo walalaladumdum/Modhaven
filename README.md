@@ -108,7 +108,7 @@ Packages are available on the [Releases](https://github.com/walalaladumdum/Modha
 - Modhaven sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Linux to avoid rendering glitches in WebKitGTK (stripes or an empty window on some systems). Set the variable yourself to override it.
 - Saving the Microsoft login needs a running keyring (`gnome-keyring` or `kwallet`).
 
-**Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install, start, and Minecraft has been launched successfully. The AppImage has not been tested yet.
+**Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install and start, sign-in works, and Minecraft has been launched successfully. The AppImage has not been tested yet.
 
 **Known issues:** under KDE/Wayland the window icon is missing in the title bar (the menu and task bar show it correctly, and under X11 it also works).
 
