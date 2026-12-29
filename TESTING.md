@@ -15,6 +15,8 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 - [x] Forge-1.12.2-Modpack installieren und starten (neuer Installer für alte Forge-Versionen).
 - [x] Java 8: ohne installiertes Java 8 ein Modpack bis 1.16 starten (lädt Temurin 8 nach `runtime/temurin-8-…`; wenn der Download scheitert, steht der Grund im Log).
 - [ ] Geräte-Code beim Anmelden wird automatisch kopiert.
+- [ ] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
+- [ ] frische Installation trägt curseforge:// nicht mehr von selbst ein; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
 
 ## Linux (Arch, Ubuntu, Fedora, Mint)
 
@@ -29,6 +31,7 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 - [ ] Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
 - [ ] Weitere Distributionen (z. B. Zorin).
 - [ ] DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
+- [ ] Paket installieren, im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
 
 ## Beide Systeme
 
@@ -37,9 +40,6 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 - [ ] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.
 
 - [x] modrinth://-Links: Auf einer Modrinth-Modpack-Seite in Modhaven „Installieren“ klicken: kommt der Installationsdialog? Dasselbe bei einer einzelnen Mod (Mod-Dialog). Ein Shader/Ressourcenpaket zeigt nur einen Hinweis.
-- [ ] Windows: Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
-- [ ] Windows: frische Installation trägt curseforge:// nicht mehr von selbst ein; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
-- [ ] Linux: Paket installieren, im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
 
 - [x] Instanzgruppen: Überschriften („Ohne Gruppe“ eingeschlossen) per „⋮⋮“ verschieben; Gruppenwechsel friert nicht mehr ein.
 - [x] Mod suchen → Detail → „Anbieter-Seite öffnen“ und zurück.
