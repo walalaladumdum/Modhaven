@@ -10,6 +10,8 @@ import { activePage, importProgress, packProgressHandler, setActivePage, setClos
 import { Pack, PackProgress, Page } from "./types";
 import { closeModal, toast } from "./ui";
 import { render } from "./views";
+import { installErrorLog } from "./errorlog";
+installErrorLog();
 
 document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach(button => button.addEventListener("click", () => {
   setActivePage(button.dataset.page as Page);

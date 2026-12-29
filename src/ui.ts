@@ -1,9 +1,21 @@
 // Meldungen und Dialograhmen.
+import { invoke } from "@tauri-apps/api/core";
 import { modalHost, toastHost } from "./core";
 
+let toastTimer = 0;
+const errorPattern = /nicht|fehl|fehler|konnte|ung[üu]ltig|abgebrochen|error|failed|could not|couldn't|can't|cannot|invalid/i;
+
+// Jede Einblendung landet auch im Log. Fehler bleiben länger sichtbar (je nach Textlänge), Mauszeiger darüber hält sie fest, Klick schließt.
 export function toast(message: string) {
+  const isError = errorPattern.test(message);
+  void invoke("log_ui_message", { error: isError, message }).catch(() => {});
   toastHost.textContent = message; toastHost.classList.add("visible");
-  window.setTimeout(() => toastHost.classList.remove("visible"), 3200);
+  window.clearTimeout(toastTimer);
+  const arm = (ms: number) => { window.clearTimeout(toastTimer); toastTimer = window.setTimeout(() => toastHost.classList.remove("visible"), ms); };
+  arm(isError ? Math.min(30000, Math.max(8000, message.length * 90)) : Math.min(12000, Math.max(3200, message.length * 60)));
+  toastHost.onmouseenter = () => window.clearTimeout(toastTimer);
+  toastHost.onmouseleave = () => arm(2500);
+  toastHost.onclick = () => { window.clearTimeout(toastTimer); toastHost.classList.remove("visible"); };
 }
 
 export function closeModal() { modalHost.classList.add("hidden"); }

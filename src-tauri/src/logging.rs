@@ -35,6 +35,13 @@ pub(crate) fn log_error(app: &tauri::AppHandle, message: impl AsRef<str>) {
     write_log(app, "ERROR", message.as_ref());
 }
 
+/// Schreibt eine Meldung der Oberfläche (Hinweis-Einblendungen) ins Log, damit auch verschwundene Fehler nachlesbar sind.
+#[tauri::command]
+pub(crate) fn log_ui_message(app: tauri::AppHandle, error: bool, message: String) {
+    let message: String = message.chars().take(2000).collect();
+    write_log(&app, if error { "ERROR" } else { "INFO" }, &format!("Meldung: {message}"));
+}
+
 #[tauri::command]
 pub(crate) fn get_log_path(app: tauri::AppHandle) -> Result<String, String> {
     log_file_path(&app).map(|p| strip_verbatim_prefix(p).to_string_lossy().into_owned())
