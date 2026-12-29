@@ -57,6 +57,10 @@ use {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Fensterklasse/app_id unter Linux: "Modhaven" wie die von Tauri gebauten Pakete (.deb/.rpm/AppImage enthalten Modhaven.desktop).
+    // Muss vor der GTK-Initialisierung gesetzt werden; sonst wäre es der Programmname "modhaven" und KDE/Wayland fände das Titelleisten-Symbol nicht.
+    #[cfg(target_os = "linux")]
+    glib::set_prgname(Some("Modhaven"));
     // WebKitGTK: Der DMABUF-Zeichenweg verursacht in VMs und mit manchen Treibern Streifen oder ein leeres Fenster
     // (Ubuntu/GNOME, Linux Mint/X11). Wer die Variable selbst setzt, behält seinen Wert.
     #[cfg(target_os = "linux")]

@@ -7,4 +7,4 @@ Icon=modhaven
 Terminal=false
 Categories=Game;
 MimeType=x-scheme-handler/curseforge;
-StartupWMClass=modhaven
+StartupWMClass=Modhaven

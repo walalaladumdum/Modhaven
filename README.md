@@ -100,7 +100,7 @@ Build output is written under `src-tauri/target/` and `release/` and is intentio
 Packages are available on the [Releases](https://github.com/walalaladumdum/Modhaven/releases) page (`…-Debian-Ubuntu-x86_64.deb`, `…-Fedora-x86_64.rpm`, `…-Linux-x86_64.AppImage`). On Arch Linux you can build a package from `packaging/linux/arch/` with `makepkg -si`:
 
 - `modhaven-git` builds the latest commit, `modhaven` the latest release, `modhaven-bin` installs the release `.deb`.
-- For a manual install, copy `packaging/linux/modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`).
+- For a manual install, copy `packaging/linux/Modhaven.desktop` to `~/.local/share/applications/` and the icons `src-tauri/icons/32x32.png`, `128x128.png` and `icon.png` to `~/.local/share/icons/hicolor/32x32/apps/`, `…/128x128/apps/` and `…/512x512/apps/` (each named `modhaven.png`).
 
 **Notes**
 
@@ -110,7 +110,7 @@ Packages are available on the [Releases](https://github.com/walalaladumdum/Modha
 
 **Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install and start, sign-in works, and Minecraft has been launched successfully. The AppImage has not been tested yet.
 
-**Known issues:** under KDE/Wayland the window icon was missing in the title bar with the prebuilt `.deb`/`modhaven-bin` package, because its desktop file is named `Modhaven.desktop` while the window reports `modhaven`. `modhaven` and `modhaven-git` show the icon; the `modhaven-bin` package and the next release fix the file name. The `.rpm` and AppImage have not been checked for this.
+**Known issues:** under KDE/Wayland the window icon was missing in the title bar because the window name (`modhaven`) did not match the desktop file name of the Tauri packages (`Modhaven.desktop`). Modhaven now reports itself as `Modhaven` and all packages use `Modhaven.desktop`; this still has to be confirmed on KDE/Wayland.
 
 ## Microsoft sign-in
 

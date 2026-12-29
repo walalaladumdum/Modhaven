@@ -21,7 +21,8 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 - [ ] Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [ ] Modpack-Installation auf Ubuntu, Fedora und Mint (bisher nur Start bestätigt).
 - [ ] AppImage starten.
-- [ ] Titelleisten-Symbol unter KDE/Wayland: `modhaven-bin` neu bauen (PKGBUILD benennt die Desktop-Datei um), danach `.rpm` und AppImage prüfen.
+- [ ] `curseforge://`-Link im Browser öffnen: startet Modhaven bzw. öffnet den Installationsdialog? Besonders unter KDE, wo beim Start `xdg-mime: qtpaths: Kommando nicht gefunden` erscheint (harmlos, aber prüfen, ob die Eintragung trotzdem klappt).
+- [ ] Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
 - [ ] Weitere Distributionen (z. B. Zorin).
 - [ ] DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
 
