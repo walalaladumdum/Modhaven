@@ -143,7 +143,7 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
         let target_dir = content_dir(&base, &item.kind);
         let _ = fs::create_dir_all(&target_dir);
         let target_path = target_dir.join(&target_name);
-        match fs::copy(&candidate.1, &target_path) {
+        match store_blocked_file(&app, &item.project_id, &item.file_id, &candidate.1, &target_path, &target_name) {
             Ok(copied) => {
                 log_info(&app, format!("Gesperrte Mod {} aus {} übernommen.", item.name, candidate.1.display()));
                 // Die Datei wird verschoben, nicht nur kopiert: Das Original im Downloads-Ordner wird erst gelöscht, wenn die Kopie vollständig ist.
@@ -171,6 +171,28 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
         }
     }
     read_blocked_mods(&app, &instance_id)
+}
+
+/// Legt die heruntergeladene Datei im gemeinsamen Mod-Zwischenspeicher ab (Schlüssel `cf-<Projekt>-<Datei>`, wie bei normal geladenen
+/// CurseForge-Mods) und verknüpft sie von dort in die Instanz (Hardlink, sonst Kopie). So findet jede spätere Installation derselben
+/// Mod sie automatisch, und sie gilt dort nicht mehr als gesperrt. Gibt die Größe der Quelldatei zurück.
+fn store_blocked_file(app: &tauri::AppHandle, project_id: &str, file_id: &str, source: &Path, target: &Path, target_name: &str) -> Result<u64, String> {
+    let length = fs::metadata(source).map_err(|e| e.to_string())?.len();
+    let cache = shared_minecraft_dir(app).ok().map(|d| d.join("mod-cache"));
+    let key = format!("cf-{project_id}-{file_id}");
+    if let (Some(dir), false) = (cache.as_deref(), project_id.is_empty() || file_id.is_empty()) {
+        if cached_mod_path(Some(dir), &key).is_none() && fs::create_dir_all(dir).is_ok() {
+            let part = dir.join(format!("{}.part", cache_key(&key)));
+            let cached = dir.join(format!("{}.jar", cache_key(&key)));
+            if fs::copy(source, &part).is_ok() && fs::metadata(&part).map(|m| m.len() == length).unwrap_or(false) && fs::rename(&part, &cached).is_ok() {
+                let _ = fs::write(dir.join(format!("{}.name", cache_key(&key))), target_name);
+            } else { let _ = fs::remove_file(&part); }
+        }
+        if let Some(cached) = cached_mod_path(Some(dir), &key) {
+            if link_or_copy(&cached, target).is_ok() { return Ok(length); }
+        }
+    }
+    fs::copy(source, target).map_err(|e| e.to_string())
 }
 
 pub(crate) fn curseforge_download_error(status: reqwest::StatusCode, item: &str) -> String {
