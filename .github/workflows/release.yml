@@ -65,6 +65,16 @@ jobs:
           mkdir -p release
           v=$(node -p "require('./src-tauri/tauri.conf.json').version")
           cp src-tauri/target/release/bundle/deb/*.deb "release/Modhaven-$v-Debian-Ubuntu-x86_64.deb"
+          # Tauri nennt die Desktop-Datei "Modhaven.desktop", das Fenster meldet sich aber als "modhaven": Datei umbenennen, damit KDE/Wayland das Titelleisten-Symbol findet.
+          deb="release/Modhaven-$v-Debian-Ubuntu-x86_64.deb"
+          tmp=$(mktemp -d)
+          dpkg-deb -R "$deb" "$tmp/pkg"
+          if [ -f "$tmp/pkg/usr/share/applications/Modhaven.desktop" ]; then
+            mv "$tmp/pkg/usr/share/applications/Modhaven.desktop" "$tmp/pkg/usr/share/applications/modhaven.desktop"
+            grep -q '^StartupWMClass=' "$tmp/pkg/usr/share/applications/modhaven.desktop" || echo 'StartupWMClass=modhaven' >> "$tmp/pkg/usr/share/applications/modhaven.desktop"
+            dpkg-deb -Zxz --root-owner-group -b "$tmp/pkg" "$tmp/fixed.deb"
+            mv "$tmp/fixed.deb" "$deb"
+          fi
           cp src-tauri/target/release/bundle/rpm/*.rpm "release/Modhaven-$v-Fedora-x86_64.rpm"
           cp src-tauri/target/release/bundle/appimage/*.AppImage "release/Modhaven-$v-Linux-x86_64.AppImage"
       - uses: actions/upload-artifact@v6

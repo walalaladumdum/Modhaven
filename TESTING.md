@@ -21,6 +21,7 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 - [ ] Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [ ] Modpack-Installation auf Ubuntu, Fedora und Mint (bisher nur Start bestätigt).
 - [ ] AppImage starten.
+- [ ] Titelleisten-Symbol unter KDE/Wayland: `modhaven-bin` neu bauen (PKGBUILD benennt die Desktop-Datei um), danach `.rpm` und AppImage prüfen.
 - [ ] Weitere Distributionen (z. B. Zorin).
 - [ ] DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
 
@@ -32,4 +33,4 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 ## Bekannt und bewusst offen
 
-- Titelleisten-Symbol unter KDE/Wayland (Fenster zeigt allgemeines Symbol; Menü und Taskleiste sind korrekt).
+- Nichts mehr offen für das Titelleisten-Symbol unter KDE/Wayland außer der Prüfung unten.

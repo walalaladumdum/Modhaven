@@ -110,7 +110,7 @@ Packages are available on the [Releases](https://github.com/walalaladumdum/Modha
 
 **Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install and start, sign-in works, and Minecraft has been launched successfully. The AppImage has not been tested yet.
 
-**Known issues:** under KDE/Wayland the window icon is missing in the title bar (the menu and task bar show it correctly, and under X11 it also works).
+**Known issues:** under KDE/Wayland the window icon was missing in the title bar with the prebuilt `.deb`/`modhaven-bin` package, because its desktop file is named `Modhaven.desktop` while the window reports `modhaven`. `modhaven` and `modhaven-git` show the icon; the `modhaven-bin` package and the next release fix the file name. The `.rpm` and AppImage have not been checked for this.
 
 ## Microsoft sign-in
 

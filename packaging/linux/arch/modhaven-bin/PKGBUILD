@@ -25,5 +25,9 @@ package() {
   mkdir -p "$srcdir/deb"
   bsdtar -xf "$srcdir/Modhaven-${pkgver}-Debian-Ubuntu-x86_64.deb" -C "$srcdir/deb"
   bsdtar -xf "$srcdir"/deb/data.tar.* -C "$pkgdir"
+  # Tauri nennt die Desktop-Datei "Modhaven.desktop"; das Fenster meldet sich aber als "modhaven" (KDE/Wayland findet das Titelleisten-Symbol sonst nicht).
+  apps="$pkgdir/usr/share/applications"
+  if [ -f "$apps/Modhaven.desktop" ]; then mv "$apps/Modhaven.desktop" "$apps/modhaven.desktop"; fi
+  grep -q '^StartupWMClass=' "$apps/modhaven.desktop" || echo 'StartupWMClass=modhaven' >> "$apps/modhaven.desktop"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
