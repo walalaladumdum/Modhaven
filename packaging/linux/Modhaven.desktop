@@ -6,5 +6,5 @@ Exec=modhaven %U
 Icon=modhaven
 Terminal=false
 Categories=Game;
-MimeType=x-scheme-handler/curseforge;
+MimeType=x-scheme-handler/curseforge;x-scheme-handler/modrinth;
 StartupWMClass=Modhaven

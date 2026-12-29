@@ -29,7 +29,9 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 ## Beide Systeme
 
 - [x] modrinth://-Links: Auf einer Modrinth-Modpack-Seite in Modhaven „Installieren“ klicken: kommt der Installationsdialog? Dasselbe bei einer einzelnen Mod (Mod-Dialog). Ein Shader/Ressourcenpaket zeigt nur einen Hinweis.
-- [x] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven (Windows und Linux); aus: Modrinth-App bekommt ihn wieder.
+- [ ] Windows: Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
+- [ ] Windows: frische Installation trägt curseforge:// nicht mehr von selbst ein; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
+- [ ] Linux: Paket installieren, im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
 
 - [x] Instanzgruppen: Überschriften („Ohne Gruppe“ eingeschlossen) per „⋮⋮“ verschieben; Gruppenwechsel friert nicht mehr ein.
 - [x] Mod suchen → Detail → „Anbieter-Seite öffnen“ und zurück.

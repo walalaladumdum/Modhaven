@@ -25,26 +25,40 @@ pub(crate) fn take_pending_modrinth_link() -> Option<(String, String)> {
     PENDING_MODRINTH.lock().ok().and_then(|mut pending| pending.take())
 }
 
-/// Ob modrinth://-Links vom Betriebssystem an Modhaven gehen (Windows/Linux, standardmäßig aus, damit die Modrinth-App sie behält).
-pub(crate) fn apply_modrinth_registration(app: &tauri::AppHandle) {
-    #[cfg(any(windows, target_os = "linux"))]
+const LINK_SCHEMES: [&str; 2] = ["curseforge", "modrinth"];
+
+/// Beim Start: Schemata, die der Nutzer eingeschaltet hat, wieder beim System eintragen (nur Windows; unter Linux stehen sie als
+/// mögliche Anwendung in der Desktop-Datei und werden nicht als Standard gesetzt, damit CurseForge-/Modrinth-App ihre Links behalten).
+/// Ausgeschaltetes wird hier nicht angefasst, nur beim Umschalten in den Einstellungen.
+pub(crate) fn apply_link_registration(app: &tauri::AppHandle) {
+    #[cfg(windows)]
     {
         use tauri_plugin_deep_link::DeepLinkExt;
-        let enabled = settings_read(app).get("modrinthLinks").and_then(Value::as_bool).unwrap_or(false);
-        let result = if enabled { app.deep_link().register("modrinth") } else if app.deep_link().is_registered("modrinth").unwrap_or(false) { app.deep_link().unregister("modrinth") } else { Ok(()) };
-        if let Err(error) = result { log_error(app, format!("modrinth://-Links: Registrierung fehlgeschlagen: {error}")); }
+        for scheme in LINK_SCHEMES {
+            if settings_read(app).get(&format!("{scheme}Links")).and_then(Value::as_bool).unwrap_or(false) {
+                if let Err(error) = app.deep_link().register(scheme) { log_error(app, format!("{scheme}://-Links: Registrierung fehlgeschlagen: {error}")); }
+            }
+        }
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(windows))]
     let _ = app;
 }
 
 #[tauri::command]
-pub(crate) fn get_modrinth_links(app: tauri::AppHandle) -> bool { settings_read(&app).get("modrinthLinks").and_then(Value::as_bool).unwrap_or(false) }
+pub(crate) fn get_link_handler(app: tauri::AppHandle, scheme: String) -> bool {
+    LINK_SCHEMES.contains(&scheme.as_str()) && settings_read(&app).get(&format!("{scheme}Links")).and_then(Value::as_bool).unwrap_or(false)
+}
 
 #[tauri::command]
-pub(crate) fn set_modrinth_links(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    settings_set(&app, "modrinthLinks", Value::Bool(enabled))?;
-    apply_modrinth_registration(&app);
+pub(crate) fn set_link_handler(app: tauri::AppHandle, scheme: String, enabled: bool) -> Result<(), String> {
+    if !LINK_SCHEMES.contains(&scheme.as_str()) { return Err("Unbekannter Link-Typ.".into()); }
+    settings_set(&app, &format!("{scheme}Links"), Value::Bool(enabled))?;
+    #[cfg(windows)]
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        let result = if enabled { app.deep_link().register(&scheme) } else if app.deep_link().is_registered(&scheme).unwrap_or(false) { app.deep_link().unregister(&scheme) } else { Ok(()) };
+        result.map_err(|e| format!("{scheme}://-Links: {e}"))?;
+    }
     Ok(())
 }
 

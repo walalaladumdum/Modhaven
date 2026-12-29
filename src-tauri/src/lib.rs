@@ -93,7 +93,7 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     let builder = if isolated { builder } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            for arg in args.iter().skip(1) { handle_modrinth_link(app, arg); }
+            for arg in args.iter().skip(1) { handle_curseforge_link(app, arg); handle_modrinth_link(app, arg); }
             let forwarded = parse_cli(&args.iter().skip(1).cloned().collect::<Vec<_>>());
             if !quiet_launch(app, &forwarded) { show_main_window(app); }
             queue_cli(app, forwarded, Some(cwd.as_str()));
@@ -182,14 +182,14 @@ pub fn run() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let link_handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
-                    for url in event.urls() { handle_curseforge_link(&link_handle, url.as_str()); }
+                    for url in event.urls() { handle_curseforge_link(&link_handle, url.as_str()); handle_modrinth_link(&link_handle, url.as_str()); }
                 });
-                #[cfg(any(windows, target_os = "linux"))]
-                { let _ = app.deep_link().register_all(); }
-                apply_modrinth_registration(app.handle());
-                for arg in std::env::args().skip(1) { handle_modrinth_link(app.handle(), &arg); }
+                // curseforge:// und modrinth:// werden nicht mehr von selbst als Standard eingetragen (Windows: Schalter in den Einstellungen,
+                // Linux: Desktop-Datei nennt Modhaven nur als mögliche Anwendung). Links aus der Kommandozeile werten wir selbst aus.
+                apply_link_registration(app.handle());
+                for arg in std::env::args().skip(1) { handle_curseforge_link(app.handle(), &arg); handle_modrinth_link(app.handle(), &arg); }
                 if let Ok(Some(urls)) = app.deep_link().get_current() {
-                    for url in urls { handle_curseforge_link(app.handle(), url.as_str()); }
+                    for url in urls { handle_curseforge_link(app.handle(), url.as_str()); handle_modrinth_link(app.handle(), url.as_str()); }
                 }
             }
             let show = tauri::menu::MenuItem::with_id(app, "show", "Modhaven anzeigen / ausblenden", true, None::<&str>)?;
@@ -214,7 +214,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![catalog::fetch_pack_icon, mods::identify_instance_mods, window::quit_app, window::take_pending_modrinth_link, window::get_modrinth_links, window::set_modrinth_links, catalog::get_modrinth_project, blocked::get_blocked_mods, blocked::collect_blocked_mods, launch::prepare_instance, catalog::search_packs, catalog::search_mods, content::suggest_mods, content::get_mod_compatibility, content::get_required_dependencies, catalog::search_assets, catalog::get_loader_versions, catalog::get_minecraft_versions, content::get_content_versions, catalog::get_project_icon, catalog::get_pack_versions, modpack::check_pack_update, java::get_java_installations, java::get_java_folder, java::set_java_folder, memory::get_system_memory, memory::get_pack_memory_recommendation, storage::get_storage_location, storage::scan_storage_folders, storage::set_storage_location, instances::create_instance, instances::rename_instance, instances::save_instance_settings, settings::get_global_launch_settings, settings::save_global_launch_settings, instances::set_instance_icon, modpack::link_instance_pack, exporting::export_instance_archive, exporting::export_instance_pack, importing::import_instance_archive, modpack::install_pack, content::install_mod, mods::list_instance_mods, mods::set_mod_enabled, mods::remove_mod, account::get_auth_status, skins::get_minecraft_cosmetics, skins::upload_minecraft_skin, skins::skin_library_list, skins::skin_library_add, skins::skin_library_add_current, skins::skin_library_rename, skins::skin_library_set_variant, skins::skin_library_delete, skins::skin_library_apply, skins::select_minecraft_cape, skins::hide_minecraft_cape, account::start_microsoft_login, account::poll_microsoft_login, account::test_microsoft_login, account::sign_out_microsoft, launch::launch_instance, instances::delete_instance, instances::get_instance_size, catalog::get_pack_stats, importing::find_importable_instances, importing::import_instance_folder, importing::restore_import_icons, instances::open_instance_folder, logging::get_log_path, logging::open_log_folder, window::set_close_to_tray, window::set_tray_language, window::show_window, window::take_pending_link, cli::take_cli_actions, launch::stop_instance, sync::get_options_sync, sync::set_options_sync, window::close_to_tray_default, discord::get_discord_rpc, discord::set_discord_rpc, instances::create_instance_shortcut, catalog::get_curseforge_pack, window::frontend_ready, logging::log_ui_message, logging::read_log, logging::clear_log])
+        .invoke_handler(tauri::generate_handler![catalog::fetch_pack_icon, mods::identify_instance_mods, window::quit_app, window::take_pending_modrinth_link, window::get_link_handler, window::set_link_handler, catalog::get_modrinth_project, blocked::get_blocked_mods, blocked::collect_blocked_mods, launch::prepare_instance, catalog::search_packs, catalog::search_mods, content::suggest_mods, content::get_mod_compatibility, content::get_required_dependencies, catalog::search_assets, catalog::get_loader_versions, catalog::get_minecraft_versions, content::get_content_versions, catalog::get_project_icon, catalog::get_pack_versions, modpack::check_pack_update, java::get_java_installations, java::get_java_folder, java::set_java_folder, memory::get_system_memory, memory::get_pack_memory_recommendation, storage::get_storage_location, storage::scan_storage_folders, storage::set_storage_location, instances::create_instance, instances::rename_instance, instances::save_instance_settings, settings::get_global_launch_settings, settings::save_global_launch_settings, instances::set_instance_icon, modpack::link_instance_pack, exporting::export_instance_archive, exporting::export_instance_pack, importing::import_instance_archive, modpack::install_pack, content::install_mod, mods::list_instance_mods, mods::set_mod_enabled, mods::remove_mod, account::get_auth_status, skins::get_minecraft_cosmetics, skins::upload_minecraft_skin, skins::skin_library_list, skins::skin_library_add, skins::skin_library_add_current, skins::skin_library_rename, skins::skin_library_set_variant, skins::skin_library_delete, skins::skin_library_apply, skins::select_minecraft_cape, skins::hide_minecraft_cape, account::start_microsoft_login, account::poll_microsoft_login, account::test_microsoft_login, account::sign_out_microsoft, launch::launch_instance, instances::delete_instance, instances::get_instance_size, catalog::get_pack_stats, importing::find_importable_instances, importing::import_instance_folder, importing::restore_import_icons, instances::open_instance_folder, logging::get_log_path, logging::open_log_folder, window::set_close_to_tray, window::set_tray_language, window::show_window, window::take_pending_link, cli::take_cli_actions, launch::stop_instance, sync::get_options_sync, sync::set_options_sync, window::close_to_tray_default, discord::get_discord_rpc, discord::set_discord_rpc, instances::create_instance_shortcut, catalog::get_curseforge_pack, window::frontend_ready, logging::log_ui_message, logging::read_log, logging::clear_log])
         .run(tauri::generate_context!())
         .expect("error while running Modhaven");
 }
