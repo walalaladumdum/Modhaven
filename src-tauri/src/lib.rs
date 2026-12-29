@@ -153,10 +153,8 @@ pub fn run() {
             {
                 let ready_app = app.handle().clone();
                 let engine = if cfg!(windows) { "WebView2" } else if cfg!(target_os = "macos") { "WebKit" } else { "WebKitGTK" };
-                match tauri::webview_version() {
-                    Ok(version) => log_info(&ready_app, format!("{engine}-Version: {version}")),
-                    Err(error) => log_info(&ready_app, format!("{engine} nicht gefunden oder nicht nutzbar: {error}")),
-                }
+                // Nur bei einem Problem ins Log (Versionsangabe im Normalfall nicht nötig).
+                if let Err(error) = tauri::webview_version() { log_error(&ready_app, format!("{engine} nicht gefunden oder nicht nutzbar: {error}")); }
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(10));
                     if FRONTEND_READY.load(std::sync::atomic::Ordering::Relaxed) { return; }
