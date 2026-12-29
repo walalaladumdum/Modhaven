@@ -7,7 +7,7 @@ Zuletzt bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldun
 
 - [x] CurseForge-Modpack-Seite: Gibt es dort einen Installieren-Knopf? Wenn ja: Klick führt zurück zu Modhaven und öffnet den Installationsdialog.
 - [x] „Zurück zu Modhaven“ von einer Modrinth-/CurseForge-Seite (lädt die App neu, bekannt).
-- [ ] Gesperrte Mods: Modpack neu installieren, Dialog „Fehlende Mods“; bei einer nicht gefundenen Mod die Log-Zeilen „Gesperrte Mod …“ schicken (`PlayerAnimationLibMerged-1.3.1-mc.26.x.jar`, Firefox).
+- [x] Gesperrte Mods (einmaliger Fall, nicht reproduzierbar, abgehakt): Modpack neu installieren, Dialog „Fehlende Mods“; bei einer nicht gefundenen Mod die Log-Zeilen „Gesperrte Mod …“ schicken (`PlayerAnimationLibMerged-1.3.1-mc.26.x.jar`, Firefox).
 - [x] Forge-1.12.2-Modpack installieren und starten (neuer Installer für alte Forge-Versionen).
 - [x] Java 8: ohne installiertes Java 8 ein Modpack bis 1.16 starten (lädt Temurin 8 nach `runtime/temurin-8-…`; wenn der Download scheitert, steht der Grund im Log).
 - [ ] Geräte-Code beim Anmelden wird automatisch kopiert.
