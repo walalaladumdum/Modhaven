@@ -10,7 +10,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 ## Muss vor dem Merge geprüft sein
 
-- [ ] (Windows) Geräte-Code beim Anmelden wird automatisch kopiert.
+- [x] (Windows) Geräte-Code beim Anmelden wird automatisch kopiert.
 - [ ] (Windows) Einstellung „modrinth://-Links mit Modhaven öffnen“ (und curseforge://) an: Link aus dem Browser öffnet Modhaven; der bisherige Eintrag der Modrinth-/CurseForge-App wird vorher in `<Konfigurationsordner>\<Typ>-handler-backup.reg` gesichert; aus: Eintrag ist wiederhergestellt (Link öffnet wieder die App) und die .reg-Datei ist weg.
 - [x] (Linux, Arch) Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
 - [x] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
