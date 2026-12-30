@@ -16,8 +16,8 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 - [x] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
 - [x] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
 - [ ] Gesperrte Mods: Eine gesperrte Mod in Modpack A von Hand laden und erkennen lassen; danach Modpack B mit derselben Mod installieren: sie darf dort nicht mehr als fehlend erscheinen (Datei in beiden Instanzen, gleicher Inhalt; Hardlink, falls das Dateisystem es kann).
-- [ ] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.
-- [ ] Gesperrte Mods über 150 MB (z. B. The Immersive Music Mod, `timm-1.0.4.jar`): Die Datei im Downloads-Ordner wird erkannt und in die Instanz übernommen.
+- [x] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.
+- [x] Gesperrte Mods über 150 MB (z. B. The Immersive Music Mod, `timm-1.0.4.jar`): Die Datei im Downloads-Ordner wird erkannt und in die Instanz übernommen.
 
 ## Darf danach laufen
 
