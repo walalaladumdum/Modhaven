@@ -27,6 +27,43 @@ pub(crate) fn take_pending_modrinth_link() -> Option<(String, String)> {
 
 const LINK_SCHEMES: [&str; 2] = ["curseforge", "modrinth"];
 
+/// Windows: Die CurseForge- und die Modrinth-App tragen ihren Link-Typ nicht bei jedem Start neu ein. Damit sie ihn nach dem Ausschalten
+/// wieder bekommen, sichern wir einen fremden Eintrag (HKCU\Software\Classes\<Typ>) vor dem Überschreiben in eine .reg-Datei und
+/// spielen ihn beim Ausschalten zurück. Ein Eintrag, der schon auf Modhaven zeigt, wird nicht gesichert.
+#[cfg(windows)]
+mod handler_backup {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    fn reg(args: &[&str]) -> Option<std::process::Output> {
+        Command::new("reg").args(args).creation_flags(0x0800_0000).output().ok()
+    }
+
+    fn backup_path(app: &tauri::AppHandle, scheme: &str) -> Result<PathBuf, String> {
+        Ok(modhaven_config_dir(app)?.join(format!("{scheme}-handler-backup.reg")))
+    }
+
+    pub(super) fn save(app: &tauri::AppHandle, scheme: &str) {
+        let Ok(path) = backup_path(app, scheme) else { return };
+        if path.exists() { return; }
+        let key = format!(r"HKCU\Software\Classes\{scheme}");
+        let command_key = format!(r"{key}\shell\open\command");
+        let Some(existing) = reg(&["query", &command_key, "/ve"]).filter(|o| o.status.success()) else { return };
+        if String::from_utf8_lossy(&existing.stdout).to_ascii_lowercase().contains("modhaven") { return; }
+        let ok = reg(&["export", &key, &path.to_string_lossy(), "/y"]).map(|o| o.status.success()).unwrap_or(false);
+        log_info(app, format!("{scheme}://: bisherigen Eintrag {}.", if ok { "gesichert" } else { "konnte nicht gesichert werden" }));
+    }
+
+    pub(super) fn restore(app: &tauri::AppHandle, scheme: &str) {
+        let Ok(path) = backup_path(app, scheme) else { return };
+        if !path.exists() { return; }
+        let ok = reg(&["import", &path.to_string_lossy()]).map(|o| o.status.success()).unwrap_or(false);
+        if ok { let _ = fs::remove_file(&path); }
+        log_info(app, format!("{scheme}://: bisheriger Eintrag {}.", if ok { "wiederhergestellt" } else { "konnte nicht wiederhergestellt werden" }));
+    }
+}
+
 /// Beim Start: Schemata, die der Nutzer eingeschaltet hat, wieder beim System eintragen (nur Windows; unter Linux stehen sie als
 /// mögliche Anwendung in der Desktop-Datei und werden nicht als Standard gesetzt, damit CurseForge-/Modrinth-App ihre Links behalten).
 /// Ausgeschaltetes wird hier nicht angefasst, nur beim Umschalten in den Einstellungen.
@@ -36,6 +73,7 @@ pub(crate) fn apply_link_registration(app: &tauri::AppHandle) {
         use tauri_plugin_deep_link::DeepLinkExt;
         for scheme in LINK_SCHEMES {
             if settings_read(app).get(&format!("{scheme}Links")).and_then(Value::as_bool).unwrap_or(false) {
+                handler_backup::save(app, scheme);
                 if let Err(error) = app.deep_link().register(scheme) { log_error(app, format!("{scheme}://-Links: Registrierung fehlgeschlagen: {error}")); }
             }
         }
@@ -56,7 +94,9 @@ pub(crate) fn set_link_handler(app: tauri::AppHandle, scheme: String, enabled: b
     #[cfg(windows)]
     {
         use tauri_plugin_deep_link::DeepLinkExt;
+        if enabled { handler_backup::save(&app, &scheme); }
         let result = if enabled { app.deep_link().register(&scheme) } else if app.deep_link().is_registered(&scheme).unwrap_or(false) { app.deep_link().unregister(&scheme) } else { Ok(()) };
+        if !enabled { handler_backup::restore(&app, &scheme); }
         result.map_err(|e| format!("{scheme}://-Links: {e}"))?;
     }
     Ok(())

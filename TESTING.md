@@ -11,9 +11,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 ## Muss vor dem Merge geprüft sein
 
 - [ ] (Windows) Geräte-Code beim Anmelden wird automatisch kopiert.
-- [ ] (Windows) Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
-- [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
-- [ ] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
+- [ ] (Windows) Einstellung „modrinth://-Links mit Modhaven öffnen“ (und curseforge://) an: Link aus dem Browser öffnet Modhaven; der bisherige Eintrag der Modrinth-/CurseForge-App wird vorher in `<Konfigurationsordner>\<Typ>-handler-backup.reg` gesichert; aus: Eintrag ist wiederhergestellt (Link öffnet wieder die App) und die .reg-Datei ist weg.
 - [ ] (Linux, Arch) Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
 - [ ] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
 - [ ] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
@@ -22,6 +20,8 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 ## Darf danach laufen
 
+- [ ] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
+- [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
 - [ ] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
 - [ ] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [ ] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
