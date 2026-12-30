@@ -12,9 +12,9 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 - [ ] (Windows) Geräte-Code beim Anmelden wird automatisch kopiert.
 - [ ] (Windows) Einstellung „modrinth://-Links mit Modhaven öffnen“ (und curseforge://) an: Link aus dem Browser öffnet Modhaven; der bisherige Eintrag der Modrinth-/CurseForge-App wird vorher in `<Konfigurationsordner>\<Typ>-handler-backup.reg` gesichert; aus: Eintrag ist wiederhergestellt (Link öffnet wieder die App) und die .reg-Datei ist weg.
-- [ ] (Linux, Arch) Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
-- [ ] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
-- [ ] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
+- [x] (Linux, Arch) Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
+- [x] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
+- [x] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
 - [ ] Gesperrte Mods: Eine gesperrte Mod in Modpack A von Hand laden und erkennen lassen; danach Modpack B mit derselben Mod installieren: sie darf dort nicht mehr als fehlend erscheinen (Datei in beiden Instanzen, gleicher Inhalt; Hardlink, falls das Dateisystem es kann).
 - [ ] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.
 
@@ -22,7 +22,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 - [ ] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
 - [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
-- [ ] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
+- [x] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
 - [ ] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [ ] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
 - [ ] (Linux) Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
