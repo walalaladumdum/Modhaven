@@ -42,6 +42,39 @@ pub(crate) fn log_ui_message(app: tauri::AppHandle, error: bool, message: String
     write_log(&app, if error { "ERROR" } else { "INFO" }, &format!("Meldung: {message}"));
 }
 
+fn instance_logs_dir(app: &tauri::AppHandle, instance_id: &str) -> Result<PathBuf, String> {
+    Ok(instance_path(app, instance_id)?.join(".minecraft").join("logs"))
+}
+
+/// Log der Instanz (Minecraft-Datei `logs/latest.log`), die letzten ~1 MB; wird während des Spiels laufend neu gelesen.
+#[tauri::command]
+pub(crate) fn read_instance_log(app: tauri::AppHandle, instance_id: String) -> Result<String, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = instance_logs_dir(&app, &instance_id)?.join("latest.log");
+    if !path.is_file() { return Ok(String::new()); }
+    let mut file = fs::File::open(&path).map_err(|e| format!("Log konnte nicht gelesen werden: {e}"))?;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    const LIMIT: u64 = 1024 * 1024;
+    if length > LIMIT { file.seek(SeekFrom::Start(length - LIMIT)).map_err(|e| e.to_string())?; }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|e| format!("Log konnte nicht gelesen werden: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(if length > LIMIT { text.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap_or(text) } else { text })
+}
+
+#[tauri::command]
+pub(crate) fn get_instance_log_path(app: tauri::AppHandle, instance_id: String) -> Result<String, String> {
+    Ok(strip_verbatim_prefix(instance_logs_dir(&app, &instance_id)?.join("latest.log")).to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub(crate) fn open_instance_log_folder(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = instance_logs_dir(&app, &instance_id)?;
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    app.opener().open_path(strip_verbatim_prefix(folder).to_string_lossy().to_string(), None::<&str>).map_err(|e| format!("Ordner konnte nicht geöffnet werden: {e}"))
+}
+
 #[tauri::command]
 pub(crate) fn get_log_path(app: tauri::AppHandle) -> Result<String, String> {
     log_file_path(&app).map(|p| strip_verbatim_prefix(p).to_string_lossy().into_owned())

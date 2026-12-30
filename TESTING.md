@@ -28,6 +28,9 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 
 ## Beide Systeme
 
+- [ ] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
+- [ ] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
+- [ ] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [ ] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
 - [ ] Gesperrte Mods: Eine gesperrte Mod in Modpack A von Hand laden und erkennen lassen; danach Modpack B mit derselben Mod installieren: sie darf dort nicht mehr als fehlend erscheinen (Datei in beiden Instanzen, gleicher Inhalt; Hardlink, falls das Dateisystem es kann).
 - [ ] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.

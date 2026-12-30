@@ -1,7 +1,7 @@
 // Seiten „Log“ und „Einstellungen“.
 import { invoke } from "./errorlog";
 import { openMicrosoftDialog } from "./account";
-import { applyTheme, closeToTray, currentTheme, environmentVariablesToText, esc, javaFolderExample, keyName, parseEnvironmentVariables, plain, syncCategories, themes, view } from "./core";
+import { applyTheme, instances, closeToTray, currentTheme, environmentVariablesToText, esc, javaFolderExample, keyName, parseEnvironmentVariables, plain, syncCategories, themes, view } from "./core";
 import { languageChoice, setLanguageChoice, tr } from "./i18n";
 import { openStorageDialog } from "./instanceSettings";
 import { createSkinViewer, detectSlim, drawCapeThumb } from "./skinviewer";
@@ -10,26 +10,39 @@ import { AuthStatus, JavaInstallation, LaunchSettings, MinecraftCape, MinecraftC
 import { toast } from "./ui";
 
 export async function renderLogPage() {
-  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DIAGNOSE</div><h1>Log</h1><p>Alle Start- und Fehlermeldungen der App. Nützlich, wenn etwas hängen bleibt oder Java fehlt.</p></div><div class="instance-toolbar"><button class="button secondary" id="log-refresh">Aktualisieren</button><button class="button secondary" id="log-clear">Log leeren</button><button class="button secondary" id="log-open-folder">Ordner öffnen</button></div></div><div class="log-meta" id="log-path">Pfad wird geladen …</div><pre class="log-viewer" id="log-content">Log wird geladen …</pre>`;
+  view.innerHTML = `<div class="simple-heading"><div><div class="eyebrow">DIAGNOSE</div><h1>Log</h1><p>Alle Start- und Fehlermeldungen der App. Nützlich, wenn etwas hängen bleibt oder Java fehlt. Oben kannst du statt dem Modhaven-Log das Minecraft-Log einer Instanz anzeigen.</p></div><div class="instance-toolbar"><select id="log-source" class="log-source" aria-label="Log-Quelle"></select><button class="button secondary" id="log-copy">Kopieren</button><button class="button secondary" id="log-refresh">Aktualisieren</button><button class="button secondary" id="log-clear">Log leeren</button><button class="button secondary" id="log-open-folder">Ordner öffnen</button></div></div><div class="log-meta" id="log-path">Pfad wird geladen …</div><pre class="log-viewer" id="log-content">Log wird geladen …</pre>`;
 
   const content = view.querySelector<HTMLElement>("#log-content")!;
   const pathEl = view.querySelector<HTMLElement>("#log-path")!;
 
-  const load = async () => {
-    content.textContent = tr("Log wird geladen …");
+  const source = view.querySelector<HTMLSelectElement>("#log-source")!;
+  const clearButton = view.querySelector<HTMLButtonElement>("#log-clear")!;
+  source.innerHTML = `<option value="">Modhaven</option>${instances().map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join("")}`;
+  source.value = localStorage.getItem("modhaven.logSource") || "";
+  if (source.value !== (localStorage.getItem("modhaven.logSource") || "")) source.value = "";
+  let timer = 0;
+  const load = async (quiet = false) => {
+    const instanceId = source.value;
+    clearButton.hidden = Boolean(instanceId);
+    if (!quiet) content.textContent = tr("Log wird geladen …");
     try {
-      const [text, path] = await Promise.all([
-        invoke<string>("read_log"),
-        invoke<string>("get_log_path"),
-      ]);
+      const [text, path] = await Promise.all(instanceId
+        ? [invoke<string>("read_instance_log", { instanceId }), invoke<string>("get_instance_log_path", { instanceId })]
+        : [invoke<string>("read_log"), invoke<string>("get_log_path")]);
+      if (source.value !== instanceId) return;
+      const atEnd = content.scrollTop + content.clientHeight >= content.scrollHeight - 40;
       pathEl.textContent = path || "Kein Log-Pfad";
-      content.textContent = text.trim() ? text : tr("Noch keine Einträge. Starte eine Instanz, dann erscheinen hier die Meldungen.");
-      content.scrollTop = content.scrollHeight;
+      const empty = instanceId ? "Noch kein Log für diese Instanz. Starte sie, dann erscheinen hier die Meldungen von Minecraft." : "Noch keine Einträge. Starte eine Instanz, dann erscheinen hier die Meldungen.";
+      content.textContent = text.trim() ? text : tr(empty);
+      if (!quiet || atEnd) content.scrollTop = content.scrollHeight;
     } catch (e) {
       content.textContent = `${tr("Log konnte nicht geladen werden: {}").replace("{}", "")}\n${e}`;
     }
   };
 
+  const poll = () => { window.clearTimeout(timer); if (activePage !== "Log") return; timer = window.setTimeout(async () => { if (source.value) await load(true); poll(); }, 2500); };
+  source.addEventListener("change", () => { localStorage.setItem("modhaven.logSource", source.value); void load(); });
+  view.querySelector("#log-copy")!.addEventListener("click", async () => { try { await navigator.clipboard.writeText(content.textContent || ""); toast("Log kopiert."); } catch { toast("Kopieren nicht möglich. Markiere den Text und kopiere ihn von Hand."); } });
   view.querySelector("#log-refresh")!.addEventListener("click", () => { void load(); });
   view.querySelector("#log-clear")!.addEventListener("click", async () => {
     try {
@@ -42,13 +55,13 @@ export async function renderLogPage() {
   });
   view.querySelector("#log-open-folder")!.addEventListener("click", async () => {
     try {
-      await invoke("open_log_folder");
+      if (source.value) await invoke("open_instance_log_folder", { instanceId: source.value }); else await invoke("open_log_folder");
     } catch (e) {
       toast(`Ordner konnte nicht geöffnet werden: ${e}`);
     }
   });
 
-  void load();
+  void load(); poll();
 }
 
 export async function renderSettingsPage(){

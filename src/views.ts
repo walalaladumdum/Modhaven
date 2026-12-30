@@ -16,7 +16,7 @@ export function render() {
   if(activePage==="Log"){void renderLogPage();return;}
   if (activePage === "Entdecken") {
     view.innerHTML = discoveryMarkup();
-    document.querySelector<HTMLFormElement>("#search-form")!.addEventListener("submit", e => { e.preventDefault(); search(); });
+    document.querySelector<HTMLFormElement>("#search-form")!.addEventListener("submit", e => { e.preventDefault(); void search(true); });
     document.querySelector("#sort")!.addEventListener("change", sortResults);
     document.querySelector(".results-heading")?.insertAdjacentHTML("beforebegin", `<div class="library-links"><button class="button secondary" data-open-page="Favoriten">♡ Favoriten (${favorites().length})</button><button class="button secondary" data-open-page="Vergleich">⇄ Vergleich (${compare().length})</button></div>`);
     document.querySelectorAll<HTMLButtonElement>("[data-open-page]").forEach(b => b.addEventListener("click", () => { setActivePage(b.dataset.openPage as Page); render(); }));

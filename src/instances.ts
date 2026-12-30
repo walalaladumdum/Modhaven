@@ -7,10 +7,10 @@ import { importFromLauncherDialog, importInstance } from "./importing";
 import { configureInstance, createInstanceDialog, exportInstance, linkPackDialog } from "./instanceSettings";
 import { applyLaunchState, launchStates, startInstance } from "./launch";
 import { manageMods } from "./mods";
-import { activePage, instanceViewMode, packUpdateStates } from "./state";
+import { activePage, instanceViewMode, packUpdateStates, setActivePage } from "./state";
+import { render } from "./views";
 import { BlockedMod, InstalledMod, Instance } from "./types";
 import { closeModal, showModal, toast } from "./ui";
-import { render } from "./views";
 
 // Gruppen-Zuordnung wird zwischengespeichert, damit nicht bei jedem groupOf() das JSON neu gelesen wird (Anzeige hing sonst kurz).
 let groupCache: Record<string, string> | null = null;
@@ -222,7 +222,7 @@ export function renderInstances() {
     lastGroup = group;
     const update=packUpdateStates[i.id];
     const updateText=update?.status==="loading"?"Prüfe Modpack-Version …":update?.status==="current"?"Modpack ist aktuell.":update?.status==="available"?`Neue Pack-Version: ${esc(update.update?.latestLabel||"")}${update.update?.gameVersion?` · MC ${esc(update.update.gameVersion)}`:""}${update.update?.loader?` · ${esc(update.update.loader)}`:""}`:update?.status==="untracked"?"Update-Prüfung für diese ältere Instanz nicht verfügbar.":update?.status==="error"?`Update-Prüfung fehlgeschlagen: ${esc(update.error||"")}`:"";
-    return `${heading}<article class="instance-card" data-card-id="${esc(i.id)}"><div class="instance-handle" data-drag-id="${esc(i.id)}" title="Ziehen zum Verschieben">⋮⋮</div><button class="instance-art instance-art-edit" data-instance-icon="${esc(i.id)}" title="Icon ändern">${i.icon ? `<img src="${esc(i.icon)}" alt="">` : "✳"}</button><div class="instance-info"><h3><button class="instance-name-edit" data-instance-rename="${esc(i.id)}" title="Instanz umbenennen">${esc(i.name)}</button></h3><div class="instance-tags"><span>${esc(i.version)}</span><span>${esc(i.loader)}${i.loaderVersion ? ` ${esc(i.loaderVersion)}` : ""}</span><span>${i.mods.filter(m => !m.kind || m.kind === "mod").length} Mods</span><span>${i.mods.filter(m => m.kind === "resourcepack").length} Packs</span><span>${i.mods.filter(m => m.kind === "shader").length} Shader</span></div><div class="instance-playtime">◷ Spielzeit: ${fmtPlaytime(i.playTimeSeconds||0)}</div><div class="instance-size" data-instance-size="${esc(i.id)}">▤ Größe wird berechnet …</div>${updateText?`<div class="instance-update ${update?.status===`error`?`error`:update?.status===`available`?`available`:``}">${updateText}</div>`:""}<div class="instance-path">${esc(plain(i.path))}</div><div class="launch-status" data-launch-status="${esc(i.id)}" hidden></div></div><div class="instance-actions"><button class="button secondary" data-instance-mods="${esc(i.id)}">Inhalte</button><button class="button secondary" data-instance-settings="${esc(i.id)}">Einstellungen</button><button class="button secondary" data-instance-blocked="${esc(i.id)}" title="Gesperrte CurseForge-Mods manuell herunterladen" hidden>Fehlende Mods</button><button class="button primary" data-instance-launch="${esc(i.id)}">▶ Spielen</button></div></article>`;
+    return `${heading}<article class="instance-card" data-card-id="${esc(i.id)}"><div class="instance-handle" data-drag-id="${esc(i.id)}" title="Ziehen zum Verschieben">⋮⋮</div><button class="instance-art instance-art-edit" data-instance-icon="${esc(i.id)}" title="Icon ändern">${i.icon ? `<img src="${esc(i.icon)}" alt="">` : "✳"}</button><div class="instance-info"><h3><button class="instance-name-edit" data-instance-rename="${esc(i.id)}" title="Instanz umbenennen">${esc(i.name)}</button></h3><div class="instance-tags"><span>${esc(i.version)}</span><span>${esc(i.loader)}${i.loaderVersion ? ` ${esc(i.loaderVersion)}` : ""}</span><span>${i.mods.filter(m => !m.kind || m.kind === "mod").length} Mods</span><span>${i.mods.filter(m => m.kind === "resourcepack").length} Packs</span><span>${i.mods.filter(m => m.kind === "shader").length} Shader</span></div><div class="instance-playtime">◷ Spielzeit: ${fmtPlaytime(i.playTimeSeconds||0)}</div><div class="instance-size" data-instance-size="${esc(i.id)}">▤ Größe wird berechnet …</div>${updateText?`<div class="instance-update ${update?.status===`error`?`error`:update?.status===`available`?`available`:``}">${updateText}</div>`:""}<div class="instance-path">${esc(plain(i.path))}</div><div class="launch-status" data-launch-status="${esc(i.id)}" hidden></div></div><div class="instance-actions"><button class="button secondary" data-instance-mods="${esc(i.id)}">Inhalte</button><button class="button secondary" data-instance-settings="${esc(i.id)}">Einstellungen</button><button class="button secondary" data-instance-blocked="${esc(i.id)}" title="Gesperrte CurseForge-Mods manuell herunterladen" hidden>Fehlende Mods</button><button class="button primary" data-instance-launch="${esc(i.id)}">▶ Spielen</button><button class="button secondary instance-more" data-instance-more="${esc(i.id)}" title="Mehr: Gruppe wählen, Log anzeigen" aria-label="Mehr">⋯</button></div></article>`;
   }).join("")}</div>`;
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-mods]").forEach(button => button.addEventListener("click", () => {
     const instance = list.find(i => i.id === button.dataset.instanceMods); if (instance) manageMods(instance);
@@ -233,12 +233,47 @@ export function renderInstances() {
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-export]").forEach(button=>button.addEventListener("click",()=>{const instance=list.find(i=>i.id===button.dataset.instanceExport);if(instance)void exportInstance(instance);}));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-launch]").forEach(button => button.addEventListener("click",()=>void startInstance(button.dataset.instanceLaunch||"")));
   grid.querySelectorAll<HTMLButtonElement>("[data-link-pack]").forEach(button=>button.addEventListener("click",()=>{const target=list.find(x=>x.id===button.dataset.linkPack);if(target)linkPackDialog(target);}));
+  grid.querySelectorAll<HTMLButtonElement>("[data-instance-more]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); const i = list.find(x => x.id === button.dataset.instanceMore); if (i) openInstanceMenu(button, i); }));
   Object.keys(launchStates).forEach(applyLaunchState);
   fillInstanceSizes();
   grid.querySelectorAll<HTMLElement>("[data-group-drag]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startGroupDrag(event as PointerEvent,handle.dataset.groupDrag||""));});
   grid.querySelectorAll<HTMLElement>("[data-drag-id]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startInstanceDrag(event as PointerEvent,handle.dataset.dragId||""));});
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-rename]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceRename); if(i) renameInstance(i); }));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-icon]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceIcon); if(i) changeInstanceIcon(i); }));
+}
+
+// Menü „⋯“ auf der Kachel: in eine Gruppe verschieben (bestehende, neue oder keine) und das Log der Instanz anzeigen.
+function openInstanceMenu(anchor: HTMLElement, instance: Instance) {
+  document.querySelector(".instance-menu")?.remove();
+  const current = groupOf(instance.id);
+  const groups = [...new Set(Object.values(groupMap()))].sort((a, b) => a.localeCompare(b));
+  const menu = document.createElement("div");
+  menu.className = "instance-menu";
+  menu.innerHTML = `<div class="instance-menu-title">In Gruppe verschieben</div>
+    ${groups.map(name => `<button data-group="${esc(name)}"${name === current ? " class=\"active\"" : ""}>${name === current ? "✓ " : ""}${esc(name)}</button>`).join("")}
+    ${current ? `<button data-group="">Aus Gruppe nehmen</button>` : ""}
+    <button data-new-group>Neue Gruppe …</button>
+    <div class="instance-menu-sep"></div>
+    <button data-show-log>Log anzeigen</button>`;
+  document.body.appendChild(menu);
+  const rect = anchor.getBoundingClientRect();
+  menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 8, rect.bottom + 4)}px`;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, rect.right - menu.offsetWidth))}px`;
+  const close = () => { menu.remove(); document.removeEventListener("click", close, true); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+  window.setTimeout(() => { document.addEventListener("click", close, true); document.addEventListener("keydown", onKey, true); });
+  menu.querySelectorAll<HTMLButtonElement>("[data-group]").forEach(button => button.addEventListener("click", () => { setGroup(instance.id, button.dataset.group || ""); render(); toast(button.dataset.group ? `In Gruppe „${button.dataset.group}“ verschoben.` : "Aus der Gruppe genommen."); }));
+  menu.querySelector("[data-new-group]")!.addEventListener("click", event => {
+    event.stopPropagation(); close();
+    showModal(`<div class="modal-head"><span class="modal-symbol">▤</span><button class="icon-button" id="modal-close">×</button></div><h2>Neue Gruppe</h2><label class="field-label" for="new-group-name">Name der Gruppe</label><input class="text-field" id="new-group-name" maxlength="40" placeholder="z. B. Abenteuer"><div class="modal-actions"><button class="button secondary" id="new-group-cancel">Abbrechen</button><button class="button primary" id="new-group-save">Verschieben</button></div>`);
+    const input = modalHost.querySelector<HTMLInputElement>("#new-group-name")!; input.focus();
+    const save2 = () => { const name = input.value.trim(); if (!name) { toast("Bitte gib einen Namen ein."); return; } setGroup(instance.id, name); closeModal(); render(); toast(`In Gruppe „${name}“ verschoben.`); };
+    modalHost.querySelector("#modal-close")!.addEventListener("click", closeModal);
+    modalHost.querySelector("#new-group-cancel")!.addEventListener("click", closeModal);
+    modalHost.querySelector("#new-group-save")!.addEventListener("click", save2);
+    input.addEventListener("keydown", event => { if (event.key === "Enter") save2(); });
+  });
+  menu.querySelector("[data-show-log]")!.addEventListener("click", () => { localStorage.setItem("modhaven.logSource", instance.id); setActivePage("Log"); render(); });
 }
 
 export function renameInstance(instance:Instance) {
