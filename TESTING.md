@@ -1,6 +1,6 @@
 # Ausstehende Tests (Branch `refactor-module-3`)
 
-Hier steht, was vor dem Merge in `master` noch geprüft werden muss. Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
+Hier steht, was getestet werden muss. Oben das, was vor dem Merge in `master` geprüft sein soll; darunter, was danach laufen darf. Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
 
 **Was blockiert den Merge/die Version nicht:** Modpack-Installation und -Start in den Linux-VMs (Ubuntu, Fedora, Mint) lassen sich dort nicht testen; geprüft wird sie nur auf Arch (echte Hardware) und Windows. In den VMs zählen Installieren, Starten der App, Anmeldung und der Start von Minecraft.
 
@@ -8,30 +8,26 @@ Hier steht, was vor dem Merge in `master` noch geprüft werden muss. Haken setze
 
 Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschnitt „Linux“ und „Offene Punkte“). Bereits bestätigt: Discord-Status (Arch, Windows), Minecraft-Start und Anmeldung auf Arch, Ubuntu, Fedora und Mint.
 
-## Windows
+## Muss vor dem Merge geprüft sein
 
-- [ ] Geräte-Code beim Anmelden wird automatisch kopiert.
-- [ ] Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
-- [ ] Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
-
-## Linux (Arch, Ubuntu, Fedora, Mint)
-
-- [x] Grüne Leiste „Zurück zu Modhaven“ verschwindet in der App.
-- [ ] Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
-- [ ] Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
-- [ ] Modpack-Installation auf Ubuntu, Fedora und Mint (in VMs nicht testbar, blockiert nichts; auf Arch geprüft).
-- [ ] AppImage starten.
-- [ ] Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
-- [ ] Weitere Distributionen (z. B. Zorin).
-- [ ] DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
-- [ ] Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
-
-## Beide Systeme
-
+- [ ] (Windows) Geräte-Code beim Anmelden wird automatisch kopiert.
+- [ ] (Windows) Einstellung „modrinth://-Links mit Modhaven öffnen“ an: Link aus dem Browser öffnet Modhaven; aus: Modrinth-App bekommt ihn wieder (oder sie trägt sich neu ein).
+- [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven.
+- [ ] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert.
+- [ ] (Linux, Arch) Forge-1.12.2-Modpack und Java 8 (unter Windows bestätigt).
 - [ ] Entdecken: erster Start lädt die Liste, danach (App neu starten) erscheint sie sofort mit „gespeichert vor …“; „Liste aktualisieren“ lädt neu; ohne Internet zeigt sie die gespeicherte Liste.
-- [ ] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
-- [ ] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [ ] Instanz exportieren: der Speichern-Dialog öffnet sich (vorher Fehler „plugin:dialog|save not allowed by ACL“).
 - [ ] Gesperrte Mods: Eine gesperrte Mod in Modpack A von Hand laden und erkennen lassen; danach Modpack B mit derselben Mod installieren: sie darf dort nicht mehr als fehlend erscheinen (Datei in beiden Instanzen, gleicher Inhalt; Hardlink, falls das Dateisystem es kann).
 - [ ] Gesperrte Mods: nach dem Erkennen verschwindet die heruntergeladene `.jar` aus dem Downloads-Ordner und liegt in der Instanz; andere Dateien im Ordner bleiben.
+
+## Darf danach laufen
+
+- [ ] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
+- [ ] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [ ] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
+- [ ] (Linux) Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
+- [ ] (Linux) Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
+- [ ] (Linux) AppImage starten.
+- [ ] (Linux) Weitere Distributionen (z. B. Zorin).
+- [ ] (Linux) DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
+- [ ] (Linux) Modpack-Installation auf Ubuntu, Fedora und Mint (in VMs nicht testbar, blockiert nichts; auf Arch geprüft).

@@ -115,6 +115,11 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Instanz-Logs (`settings.ts` `renderLogPage`, `logging.rs`): Auswahl oben (Modhaven oder Instanz, in `modhaven.logSource` gemerkt), Instanz-Log = `<Instanz>/.minecraft/logs/latest.log` (letzte ~1 MB, alle 2,5 s neu gelesen während die Seite offen ist), Kopieren, Ordner öffnen; „Log leeren“ nur für das Modhaven-Log. Nicht enthalten: Absturzberichte (`crash-reports`), Ausgabe des Java-Prozesses vor dem Start von Minecraft. Ungetestet.
 - Kachel-Menü „⋯“ (`openInstanceMenu`, `instances.ts`): In Gruppe verschieben (bestehende/neue/keine) und „Log anzeigen“; Ziehen am „⋮⋮“ und das Feld „Gruppe“ in den Instanz-Einstellungen bleiben. Ungetestet.
 
+## Vorgehen ab 2026-12-30
+
+- Der Branch `refactor-module-3` ist mit 34 Commits und über 50 Dateien sehr groß. Keine neuen Funktionen mehr darauf: Wünsche werden nur noch hier unter „Geplante Funktionen“ aufgeschrieben und nach dem Merge auf eigenen Branches gebaut. Fehlerkorrekturen für Gefundenes sind davon ausgenommen.
+- `TESTING.md` ist in „Muss vor dem Merge geprüft sein“ und „Darf danach laufen“ geteilt. Die zuletzt hinzugekommenen Funktionen (lokale Startliste, Instanz-Logs, Kachel-Menü, Gruppen-Reihenfolge) liegen schon auf dem Branch und gelten als neu und ungetestet.
+
 ## Geplante Funktionen (noch nicht begonnen; erst nach dem Merge von `refactor-module-3`, je auf eigenem Branch)
 
 - **Kategorie-Suche für Modpacks:** Auswahlfeld „Kategorie“ neben Version und Loader, gemeinsame Liste (Abenteuer/RPG, Quests, Magie, Technik, Kampf, Multiplayer, Skyblock, Hardcore, Leichtgewicht, Groß), eine Kategorie gleichzeitig. Modrinth: Filter `categories:…` in den Facetten; CurseForge: `categoryId`, Liste per `/v1/categories?gameId=432&classId=4471` abfragen und nach Namen zuordnen. Wo ein Anbieter keine Entsprechung hat, wird er bei dieser Auswahl nicht abgefragt. Später auch für die Mod-Suche.
