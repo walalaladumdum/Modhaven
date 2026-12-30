@@ -57,7 +57,7 @@ export function sortResults() { renderCards(sortList(packs), "Keine Modpacks gef
 
 // Die Startliste (ohne Suchbegriff) wird je Filter lokal gespeichert und höchstens etwa zweimal pro Woche neu geladen:
 // weniger Anfragen an Modrinth/CurseForge und eine sofort gefüllte Liste. Eigene Suchen bleiben live.
-const LIST_MAX_AGE = 3.5 * 24 * 3600 * 1000;
+const LIST_MAX_AGE = 24 * 3600 * 1000;
 type ListCache = { at: number; packs: Pack[] };
 
 function listAge(at: number) {
