@@ -31,7 +31,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Import instances from other launchers (bulk import, icons, open folder).
 - Sign in with a Microsoft account, check the account connection, and launch Minecraft.
 - Upload a Java Edition skin (the Steve/Alex model is detected from the image in the skin library), and equip or hide capes already owned by the account.
-- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Fehlende Mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name) and copies them into the instance.
+- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Fehlende Mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name; files over 150 MB by name only) and copies them into the instance.
 - Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
 - Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
 - Show an animated 3D skin preview with cape in the settings.

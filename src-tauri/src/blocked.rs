@@ -68,11 +68,9 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
             if meta.len() == 0 { continue; }
             // Neue Dateien werden per Fingerabdruck geprüft; ältere (z. B. aus einem anderen Ordner hierher kopiert, mit altem
             // Änderungsdatum) kommen ohne Fingerabdruck (0) trotzdem in Frage und werden nur über den Dateinamen gefunden.
-            if recent {
-                if let Some(fingerprint) = jar_fingerprint_cached(&path) { out.push((name, path, fingerprint)); }
-            } else {
-                out.push((name, path, 0));
-            }
+            // Sehr große Dateien (über 150 MB) haben keinen Fingerabdruck und müssen trotzdem über den Namen gefunden werden.
+            let fingerprint = if recent { jar_fingerprint_cached(&path).unwrap_or(0) } else { 0 };
+            out.push((name, path, fingerprint));
         }
         out
     }).await.map_err(|e| e.to_string())?;
