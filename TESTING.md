@@ -28,9 +28,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 - [x] Instanz-Karten ohne Griff ziehen (Kacheln, Liste, Tabelle): Verschieben und Gruppenwechsel klappen; Knöpfe, Name und Icon reagieren weiter auf Klick.
 - [x] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [x] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
-- [ ] (Linux) Titelleisten-Symbol unter KDE/Wayland (Arch): `modhaven-git`, `modhaven` und `modhaven-bin` neu bauen bzw. installieren (alte lokale `modhaven.desktop` vorher löschen); Symbol in Titelleiste, Taskleiste und Menü, nur ein Menüeintrag. Außerdem GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance).
+- [ ] (Linux) Titelleisten-Symbol: GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance). Nach dem ersten Release außerdem das PKGBUILD `modhaven` (KDE/Wayland ist mit `modhaven-git` und `modhaven-bin` bestätigt).
 - [x] (Linux) Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [x] (Linux) AppImage starten.
-- [ ] (Linux) Weitere Distributionen (z. B. Zorin).
-- [x] (Linux) DMABUF-Variable (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) auf echter Hardware gegenprüfen.
 - [x] (Linux) Modpack-Installation auf Ubuntu, Fedora und Mint (in VMs nicht testbar, blockiert nichts; auf Arch geprüft).
