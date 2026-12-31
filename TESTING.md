@@ -22,7 +22,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 ## Darf danach laufen
 
 - [ ] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
-- [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen; Schalter „curseforge://-Links mit Modhaven öffnen“ an: Installieren-Knopf auf curseforge.com im Browser öffnet Modhaven. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
+- [ ] (Windows) Frische Installation: curseforge:// wird nicht mehr von selbst eingetragen (das Einschalten prüft der Punkt zu den Link-Schaltern oben). **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
 - [x] Log-Seite: Auswahl „Modhaven“ / Instanz; Instanz-Log läuft während des Spiels live mit; Kopieren und Ordner öffnen.
 - [x] Instanz-Karten ohne Griff ziehen (Kacheln, Liste, Tabelle): Verschieben und Gruppenwechsel klappen; Knöpfe, Name und Icon reagieren weiter auf Klick.
 - [x] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
