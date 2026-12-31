@@ -80,7 +80,49 @@ export const key = (p: Pack) => `${p.source}:${p.id}`;
 
 export const stored = <T,>(name: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(name) || "null") ?? fallback; } catch { return fallback; } };
 
-export const save = (name: string, value: unknown) => localStorage.setItem(name, JSON.stringify(value));
+export const save = (name: string, value: unknown) => {
+  if (name === instanceName) saveInstances(value as Instance[]);
+  else localStorage.setItem(name, JSON.stringify(value));
+};
+
+// Große Instanz-Icons (Bilddaten bis 2 MB) füllen den Browserspeicher. Sie werden vor dem Speichern weggelassen und
+// verkleinert nachgetragen; das Original bleibt in modhaven-instance.json der Instanz.
+const ICON_LIMIT = 100_000;
+export const hasLargeIcon = (item: Instance) => Boolean(item.icon?.startsWith("data:") && item.icon.length > ICON_LIMIT);
+
+function saveInstances(list: Instance[]) {
+  const text = JSON.stringify(list.map(item => hasLargeIcon(item) ? { ...item, icon: "" } : item));
+  try { localStorage.setItem(instanceName, text); }
+  catch {
+    // Speicher voll: die zwischengespeicherten Startlisten sind entbehrlich.
+    Object.keys(localStorage).filter(key => key.startsWith("modhaven.listCache.")).forEach(key => localStorage.removeItem(key));
+    localStorage.setItem(instanceName, text);
+  }
+  const large = list.filter(hasLargeIcon);
+  if (large.length) void restoreIcons(large);
+}
+
+async function restoreIcons(large: Instance[]) {
+  const small = new Map<string, string>();
+  for (const item of large) small.set(item.id, await shrinkIcon(item.icon || ""));
+  const list = stored<Instance[]>(instanceName, []).map(item => !item.icon && small.get(item.id) ? { ...item, icon: small.get(item.id)! } : item);
+  try { localStorage.setItem(instanceName, JSON.stringify(list)); } catch { return; }
+  window.dispatchEvent(new Event("modhaven-icons"));
+}
+
+// Höchstens 128 px Kantenlänge; lässt sich das Bild nicht lesen, bleibt das Icon leer.
+const shrinkIcon = (icon: string) => new Promise<string>(resolve => {
+  const image = new Image();
+  image.onload = () => {
+    const scale = Math.min(1, 128 / Math.max(image.width, image.height, 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
+    canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    resolve(canvas.toDataURL("image/webp", 0.85));
+  };
+  image.onerror = () => resolve("");
+  image.src = icon;
+});
 
 export const favorites = () => stored<string[]>(favoriteName, []);
 

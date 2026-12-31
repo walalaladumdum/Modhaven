@@ -1,7 +1,7 @@
 import { invoke } from "./errorlog";
 import { listen } from "@tauri-apps/api/event";
 import { refreshAuthStatus } from "./account";
-import { closeToTray, instanceName, instances, keyName, modalHost, save } from "./core";
+import { closeToTray, hasLargeIcon, instanceName, instances, keyName, modalHost, save } from "./core";
 import { currentLang } from "./i18n";
 import { install } from "./importing";
 import { findModDetail } from "./mods";
@@ -58,6 +58,9 @@ if (returnFromProvider) {
 
 if(instances().length&&!startOnDiscover)setActivePage("Meine Instanzen");
 
+// Bereits gespeicherte große Icons verkleinern; danach die Instanz-Seite neu zeichnen.
+window.addEventListener("modhaven-icons",()=>{if(activePage==="Meine Instanzen")renderInstances();});
+if(instances().some(hasLargeIcon))save(instanceName,instances());
 render();
 
 void invoke<boolean>("close_to_tray_default").then(value=>{setCloseToTrayDefault(value);}).catch(()=>{}).then(()=>invoke("set_close_to_tray",{enabled:closeToTray()})).catch(()=>{});

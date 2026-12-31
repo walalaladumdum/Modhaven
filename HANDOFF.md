@@ -117,6 +117,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Instanz-Logs (`settings.ts` `renderLogPage`, `logging.rs`): Auswahl oben (Modhaven oder Instanz, in `modhaven.logSource` gemerkt), Instanz-Log = `<Instanz>/.minecraft/logs/latest.log` (letzte ~1 MB, alle 2,5 s neu gelesen während die Seite offen ist), Kopieren, Ordner öffnen; „Log leeren“ nur für das Modhaven-Log. Nicht enthalten: Absturzberichte (`crash-reports`), Ausgabe des Java-Prozesses vor dem Start von Minecraft. Bestätigt (2026-12-30).
 - Kachel-Menü „⋯“ (`openInstanceMenu`, `instances.ts`): In Gruppe verschieben (bestehende/neue/keine) und „Log anzeigen“; Ziehen am „⋮⋮“ und das Feld „Gruppe“ in den Instanz-Einstellungen bleiben. Bestätigt.
 - Instanz-Karten ziehen (Wunsch des Nutzers, Ausnahme von der Regel „keine neuen Funktionen“): zusätzlich zum Griff „⋮⋮“ lässt sich die ganze Karte mit der Maus ziehen (`armInstanceDrag` in `instances.ts`, ab 6 px Bewegung, nicht auf Knöpfen). Bestätigt.
+- Voller Browserspeicher (Fehler vom Nutzer: `QuotaExceededError` bei `modhaven.instances` nach einer Installation): Ursache sind vermutlich große Instanz-Icons als Bilddaten in localStorage. `save` (`core.ts`) verkleinert Icons über 100.000 Zeichen auf 128 px, auch bereits gespeicherte beim Start, und verwirft bei vollem Speicher die Startlisten. Eine nicht gespeicherte Instanz liegt trotzdem auf der Platte: über den Speicherort-Dialog mit unverändertem Pfad neu einlesen. Ungetestet.
 
 ## Vorgehen ab 2026-12-30
 
@@ -125,6 +126,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 ## Geplante Funktionen (noch nicht begonnen; erst nach dem Merge von `refactor-module-3`, je auf eigenem Branch)
 
+- **Nur bei Bedarf – Instanzliste nicht mehr im Browserspeicher:** aus den `modhaven-instance.json` der Instanzen lesen. Erst nötig, wenn trotz verkleinerter Icons wieder `QuotaExceededError` auftritt (sehr viele große Packs).
 - **Einstellungen in einklappbare Kategorien:** Konto und Anbieter, Speicherort und Java, Startoptionen, Minecraft-Abgleich, App-Verhalten (Discord, Links, Ausblenden); die Seite merkt sich, was offen ist.
 - **Fingerabdruck ohne Größengrenze:** `jar_fingerprint_cached` (`mods.rs`) liest die Datei ganz in den Speicher und überspringt alles über 150 MB. Stattdessen blockweise in zwei Durchläufen rechnen (erst gefilterte Länge zählen, dann Hash).
 - **Kategorie-Suche für Modpacks:** Auswahlfeld „Kategorie“ neben Version und Loader, gemeinsame Liste (Abenteuer/RPG, Quests, Magie, Technik, Kampf, Multiplayer, Skyblock, Hardcore, Leichtgewicht, Groß), eine Kategorie gleichzeitig. Modrinth: Filter `categories:…` in den Facetten; CurseForge: `categoryId`, Liste per `/v1/categories?gameId=432&classId=4471` abfragen und nach Namen zuordnen. Wo ein Anbieter keine Entsprechung hat, wird er bei dieser Auswahl nicht abgefragt. Später auch für die Mod-Suche.
