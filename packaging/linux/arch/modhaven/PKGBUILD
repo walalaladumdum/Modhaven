@@ -1,7 +1,7 @@
 # Maintainer: Modhaven contributors
 # Baut Modhaven aus dem Quellcode des Release-Tags v$pkgver.
 pkgname=modhaven
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Minecraft modpack launcher for CurseForge and Modrinth (release tag, built from source)"
 arch=('x86_64')

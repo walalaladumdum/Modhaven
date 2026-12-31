@@ -125,6 +125,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 - `refactor-module-3` ist in `master` gemergt; alle Punkte unter „Muss vor dem Merge geprüft sein“ waren abgehakt. Offen ist laut `TESTING.md` das Titelleisten-Symbol unter GNOME und X11.
 - Neue Funktionen kommen auf eigene Branches.
+- Version 0.2.0 (dieser Stand); die geplanten Funktionen kommen ab 0.3.0, reine Fehlerkorrekturen als 0.2.x. Nach dem Release `modhaven-bin` auf `pkgver=0.2.0` setzen und `updpkgsums` ausführen.
 
 ## Geplante Funktionen (noch nicht begonnen; je auf eigenem Branch)
 

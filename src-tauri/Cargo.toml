@@ -1,6 +1,6 @@
 [package]
 name = "modhaven"
-version = "0.1.0"
+version = "0.2.0"
 description = "Minecraft modpack launcher for CurseForge and Modrinth"
 authors = ["Modhaven contributors"]
 edition = "2024"
