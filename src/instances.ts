@@ -67,9 +67,21 @@ export function startGroupDrag(event: PointerEvent, name: string) {
   handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
 }
 
-export function startInstanceDrag(event: PointerEvent, id: string) {
+// Ziehen direkt an der Karte: beginnt erst nach ein paar Pixeln Bewegung; Knöpfe und der Griff bleiben ausgenommen.
+function armInstanceDrag(event: PointerEvent, card: HTMLElement) {
+  if (event.button !== 0 || (event.target as HTMLElement).closest("button,a,input,select,textarea,.instance-handle")) return;
+  const startX = event.clientX; const startY = event.clientY;
+  const disarm = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", disarm); window.removeEventListener("pointercancel", disarm); };
+  const move = (e: PointerEvent) => {
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+    disarm(); startInstanceDrag(e, card.dataset.cardId || "", card);
+  };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", disarm); window.addEventListener("pointercancel", disarm);
+}
+
+export function startInstanceDrag(event: PointerEvent, id: string, source?: HTMLElement) {
   event.preventDefault();
-  const handle = event.currentTarget as HTMLElement;
+  const handle = source || event.currentTarget as HTMLElement;
   const card = handle.closest<HTMLElement>(".instance-card"); if (!card) return;
   handle.setPointerCapture(event.pointerId);
   card.classList.add("dragging"); document.body.style.userSelect = "none";
@@ -238,6 +250,7 @@ export function renderInstances() {
   fillInstanceSizes();
   grid.querySelectorAll<HTMLElement>("[data-group-drag]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startGroupDrag(event as PointerEvent,handle.dataset.groupDrag||""));});
   grid.querySelectorAll<HTMLElement>("[data-drag-id]").forEach(handle=>{handle.addEventListener("mousedown",event=>event.preventDefault());handle.addEventListener("pointerdown",event=>startInstanceDrag(event as PointerEvent,handle.dataset.dragId||""));});
+  grid.querySelectorAll<HTMLElement>("[data-card-id]").forEach(card=>card.addEventListener("pointerdown",event=>armInstanceDrag(event as PointerEvent,card)));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-rename]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceRename); if(i) renameInstance(i); }));
   grid.querySelectorAll<HTMLButtonElement>("[data-instance-icon]").forEach(button => button.addEventListener("click", () => { const i=list.find(x=>x.id===button.dataset.instanceIcon); if(i) changeInstanceIcon(i); }));
 }
