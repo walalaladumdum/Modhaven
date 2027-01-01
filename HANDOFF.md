@@ -84,6 +84,12 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Neue Version: Nummer in den drei Dateien erhöhen, committen, Tag `vX.Y.Z` setzen und pushen. Das Pushen von Tags ist aus der Claude-Umgebung gesperrt (HTTP 403), der Nutzer setzt den Tag selbst. Danach `modhaven-bin` mit `updpkgsums` aktualisieren. Achtung: `modhaven-bin` lädt den `.deb` unter dem neuen Namen; für v0.1.0 (alter Name `Modhaven_0.1.0_amd64.deb`) funktioniert es erst ab dem nächsten Release.
 - `CHANGELOG.md` bei jeder neuen Version ergänzen (neueste oben, englisch); derselbe Text kommt in die Release-Notizen auf GitHub.
 
+## Testen
+
+**Was blockiert den Merge/die Version nicht:** Modpack-Installation und -Start in den Linux-VMs (Ubuntu, Fedora, Mint) lassen sich dort nicht testen; geprüft wird sie nur auf Arch (echte Hardware) und Windows. In den VMs zählen Installieren, Starten der App, Anmeldung und der Start von Minecraft.
+
+**Pakete testen ohne Release:** Auf GitHub unter Actions → „Release“ → „Run workflow“ (Branch `master`) bauen. Ohne Tag entsteht kein Release; die Pakete hängen als Artefakte `linux` und `windows` am Lauf. `.deb`, `.rpm`, AppImage und Windows-Installer von dort testen. `modhaven-bin` lokal: die `.deb` neben den PKGBUILD legen und im Feld `source` die Adresse durch den lokalen Dateinamen ersetzen (nur eine Testkopie, nicht den PKGBUILD im Repo ändern), dann `makepkg -si`.
+
 ## Zusammenarbeit mit dem Nutzer
 
 - Der Nutzer bevorzugt konkrete Änderungen und verständliche, knappe Erklärungen auf Deutsch. Er baut die App oft selbst. Größere Änderungen kamen als Python-Skripte mit Textanker (`apply_*.py`), die er im Projektordner ausführt; kleine Änderungen (eine Zeile) nennt man ihm besser direkt.
