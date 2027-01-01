@@ -53,6 +53,7 @@ app.innerHTML = `
       <div class="sidebar-bottom">
         <button class="nav-item" data-page="Log"><span class="nav-icon">☰</span><span>Log</span></button>
         <button class="nav-item settings-nav" data-page="Einstellungen"><span class="nav-icon">⚙</span><span>Einstellungen</span></button>
+        <button class="update-hint" id="update-hint" hidden></button>
         <div class="sidebar-version">MODHAVEN DESKTOP <span>${__APP_VERSION__}</span></div>
       </div>
     </aside>

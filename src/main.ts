@@ -72,6 +72,15 @@ void invoke<Instance[]>("list_stored_instances").then(found=>{
   if(activePage==="Meine Instanzen")renderInstances();
 }).catch(()=>{});
 
+// Hinweis auf eine neuere Version; ohne Internet oder bei Fehlern bleibt er einfach aus.
+void invoke<string|null>("check_for_update").then(version=>{
+  const hint=document.querySelector<HTMLButtonElement>("#update-hint");
+  if(!version||!hint)return;
+  hint.textContent=`Version ${version} ist verfügbar`;
+  hint.addEventListener("click",()=>void invoke("open_release_page").catch(error=>toast(String(error))));
+  hint.hidden=false;
+}).catch(()=>{});
+
 void invoke<boolean>("close_to_tray_default").then(value=>{setCloseToTrayDefault(value);}).catch(()=>{}).then(()=>invoke("set_close_to_tray",{enabled:closeToTray()})).catch(()=>{});
 
 void invoke("set_tray_language",{lang:currentLang()}).catch(()=>{});

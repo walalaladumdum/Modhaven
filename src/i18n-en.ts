@@ -2,6 +2,8 @@
 export const en: Record<string, string> = {
  "Umgebungsvariable in Zeile {} braucht das Format NAME=Wert.": "Environment variable on line {0} needs the format NAME=value.",
  "Ungültiger Variablenname in Zeile {}: {}": "Invalid variable name on line {0}: {1}",
+ "Version {} ist verfügbar": "Version {0} is available",
+ "Download-Seite konnte nicht geöffnet werden: {}": "Could not open the download page: {0}",
  "Entdecken": "Discover",
  "Meine Instanzen": "My instances",
  "Favoriten": "Favorites",
