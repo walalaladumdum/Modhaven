@@ -28,7 +28,7 @@ const stage = join(out, "portable");
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 copyFileSync(join("src-tauri", "target", "release", "modhaven.exe"), join(stage, "Modhaven.exe"));
-writeFileSync(join(stage, "portable.txt"), "Diese Datei schaltet den portablen Modus ein: Alle Daten liegen im Ordner Modhaven-Daten neben Modhaven.exe.\r\n");
+writeFileSync(join(stage, "portable.txt"), "This file enables portable mode: all data is kept in the Modhaven-Data folder next to Modhaven.exe.\r\n");
 const zip = join(out, `${prefix}-Portable.zip`);
 rmSync(zip, { force: true });
 execSync(`powershell -NoProfile -Command "Compress-Archive -Path '${stage}\\*' -DestinationPath '${zip}' -Force"`, { stdio: "inherit" });

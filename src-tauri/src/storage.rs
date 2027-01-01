@@ -95,6 +95,13 @@ pub(crate) fn scan_storage_tree(path: &Path, depth: usize, visited: &mut usize, 
     }
 }
 
+/// Alle Instanzen, die im aktuellen Speicherort liegen; die Oberfläche ergänzt damit fehlende Einträge.
+#[tauri::command]
+pub(crate) async fn list_stored_instances(app: tauri::AppHandle) -> Result<Vec<InstanceInfo>, String> {
+    let root = instances_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || load_storage_instances(&root)).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub(crate) fn scan_storage_folders(search_path: String) -> Result<Vec<StorageCandidate>, String> {
     let path = PathBuf::from(search_path.trim());

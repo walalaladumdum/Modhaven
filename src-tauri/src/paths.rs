@@ -5,15 +5,18 @@ use crate::*;
 /// Mit --dir gewählter Datenordner (hat Vorrang vor dem portablen Modus).
 pub(crate) static CLI_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Portabler Modus: Datei "portable.txt" neben der exe -> alle Daten in "Modhaven-Daten" daneben.
+/// Portabler Modus: Datei "portable.txt" neben der exe -> alle Daten in "Modhaven-Data" daneben.
+/// Ein vorhandener Ordner "Modhaven-Daten" (bis 0.2.0) wird unverändert weiter benutzt.
 pub(crate) fn portable_dir() -> Option<PathBuf> {
     if let Some(dir) = CLI_DIR.get() { return Some(dir.clone()); }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    if dir.join("portable.txt").is_file() { Some(dir.join("Modhaven-Daten")) } else { None }
+    if !dir.join("portable.txt").is_file() { return None; }
+    let old = dir.join("Modhaven-Daten");
+    Some(if old.is_dir() { old } else { dir.join("Modhaven-Data") })
 }
 
-/// Datenordner (Instanzen, Java-Laufzeiten): normal AppData, portabel "Modhaven-Daten".
+/// Datenordner (Instanzen, Java-Laufzeiten): normal AppData, portabel "Modhaven-Data".
 pub(crate) fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     match portable_dir() {
         Some(dir) => { fs::create_dir_all(&dir).map_err(|e| e.to_string())?; Ok(dir) }

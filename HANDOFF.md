@@ -84,10 +84,19 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Neue Version: Nummer in den drei Dateien erhöhen, committen, Tag `vX.Y.Z` setzen und pushen. Das Pushen von Tags ist aus der Claude-Umgebung gesperrt (HTTP 403), der Nutzer setzt den Tag selbst. Danach `modhaven-bin` mit `updpkgsums` aktualisieren. Achtung: `modhaven-bin` lädt den `.deb` unter dem neuen Namen; für v0.1.0 (alter Name `Modhaven_0.1.0_amd64.deb`) funktioniert es erst ab dem nächsten Release.
 - `CHANGELOG.md` bei jeder neuen Version ergänzen (neueste oben, englisch); derselbe Text kommt in die Release-Notizen auf GitHub.
 
+## Testen
+
+**Was blockiert den Merge/die Version nicht:** Modpack-Installation und -Start in den Linux-VMs (Ubuntu, Fedora, Mint) lassen sich dort nicht testen; geprüft wird sie nur auf Arch (echte Hardware) und Windows. In den VMs zählen Installieren, Starten der App, Anmeldung und der Start von Minecraft.
+
+**Pakete testen ohne Release:** Auf GitHub unter Actions → „Release“ → „Run workflow“ (Branch `master`) bauen. Ohne Tag entsteht kein Release; die Pakete hängen als Artefakte `linux` und `windows` am Lauf. `.deb`, `.rpm`, AppImage und Windows-Installer von dort testen. `modhaven-bin` lokal: die `.deb` neben den PKGBUILD legen und im Feld `source` die Adresse durch den lokalen Dateinamen ersetzen (nur eine Testkopie, nicht den PKGBUILD im Repo ändern), dann `makepkg -si`.
+
 ## Zusammenarbeit mit dem Nutzer
 
 - Der Nutzer bevorzugt konkrete Änderungen und verständliche, knappe Erklärungen auf Deutsch. Er baut die App oft selbst. Größere Änderungen kamen als Python-Skripte mit Textanker (`apply_*.py`), die er im Projektordner ausführt; kleine Änderungen (eine Zeile) nennt man ihm besser direkt.
-- Git: Claude committet und pusht nur auf ausdrücklichen Wunsch und erst, wenn der Nutzer getestet hat, direkt auf `master` (außer bei größeren Umbauten, die auf einem Branch liegen). Bei jedem Commit/Push auch `README.md` und `HANDOFF.md` aktualisieren.
+- Git: Claude committet und pusht nur auf ausdrücklichen Wunsch (Ausnahme siehe unten). Code liegt auf einem Arbeitsbranch und kommt erst nach seinem Test und ausdrücklichen OK auf `master`. Bei jedem Commit/Push auch `README.md` und `HANDOFF.md` aktualisieren.
+- Ausnahme (seit 2027-01-01): Reine Doku-Änderungen (`TESTING.md`, `HANDOFF.md`, `README.md`, `CHANGELOG.md`), die der Nutzer selbst verlangt hat, committet und pusht Claude auf dem Arbeitsbranch ohne Rückfrage und sagt danach, was drin ist. Code (auch Fehlerkorrekturen), alles auf `master`, Merges und Versionsänderungen brauchen weiterhin sein OK.
+- Arbeitsbranch (seit 2027-01-01): Es gibt einen dauerhaften Branch `dev`. Dort entstehen 1–2 Funktionen je Runde; nach Test und OK wird in `master` gemergt und `dev` auf den Stand von `master` gesetzt. Er wird nicht gelöscht. Dringende Fehlerkorrekturen bekommen ausnahmsweise einen kurzen eigenen Branch von `master`, wenn `dev` noch nicht mergebar ist.
+- `TESTING.md` gibt es nur auf Arbeitsbranches. Auf `master` hat der Nutzer sie gelöscht; beim Merge wird sie nicht mit übernommen und auf `dev` für jede Runde neu angelegt.
 - Keine Tests hinzufügen oder ausführen, wenn der Nutzer nicht darum bittet. Build-/Typprüfungen sind davon zu unterscheiden (`pnpm build`, `cargo check`).
 - Die Prüfumgebung von Claude kompiliert nur (Linux); GUI und Windows-Verhalten sind dort nicht getestet. `cfg(windows)`-Code lässt sich dort nicht kompilieren.
 - Verworfen: Konsolen-Wrapper `modhaven.com`, helles Theme, `.tar.gz` im Release.
@@ -125,14 +134,20 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 ## Stand nach dem Merge (2026-12-31)
 
 - `refactor-module-3` ist in `master` gemergt; alle Punkte unter „Muss vor dem Merge geprüft sein“ waren abgehakt. Offen ist laut `TESTING.md` das Titelleisten-Symbol unter GNOME und X11.
-- Neue Funktionen kommen auf eigene Branches.
+- Neue Funktionen kommen auf den Arbeitsbranch (siehe „Zusammenarbeit mit dem Nutzer“).
 - Version 0.2.0 (dieser Stand); die geplanten Funktionen kommen ab 0.3.0, reine Fehlerkorrekturen als 0.2.x. Release veröffentlicht, `modhaven-bin` steht auf 0.2.0.
 
-## Geplante Funktionen (noch nicht begonnen; je auf eigenem Branch)
+## Fehlerkorrekturen in `master`, noch nicht veröffentlicht (für 0.2.1)
 
-- **Portabler Modus auf Englisch (0.2.1 oder 0.3.0):** Text in `portable.txt` übersetzen (auch in `scripts/build-installers.mjs`). Neue portable Installationen legen `Modhaven-Data` an; ein vorhandener Ordner `Modhaven-Daten` wird unverändert weiter benutzt (nichts verschieben oder löschen).
+- Aus `fix-0.2.1`, am 2027-01-01 vom Nutzer unter Windows getestet und gemergt. Offen bleibt das Titelleisten-Symbol unter GNOME und X11.
+
+- Instanzliste: Beim Start ergänzt `main.ts` Instanzen, die `list_stored_instances` (`storage.rs`) auf der Platte findet und die in localStorage fehlen. Es wird nur hinzugefügt.
+- Portabler Modus: neue Installationen nutzen `Modhaven-Data`, ein vorhandener Ordner `Modhaven-Daten` bleibt in Benutzung (`paths.rs`); Text in `portable.txt` englisch.
+
+## Geplante Funktionen (noch nicht begonnen; auf `dev`, 1–2 je Runde)
+
 - **Update-Hinweis (0.3.0):** Modhaven fragt beim Start das neueste veröffentlichte GitHub-Release ab und zeigt bei neuerer Version einen Hinweis mit Link. Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
-- **Windows-Release schneller bauen (0.3.0):** `scripts/build-installers.mjs` ruft zweimal `tauri build` auf. Für den System-Installer stattdessen `pnpm tauri bundle --bundles nsis --config src-tauri/tauri.system.conf.json` (ohne neu zu kompilieren). Vorher lokal unter Windows prüfen.
+- **Windows-Release schneller bauen (0.3.0):** `scripts/build-installers.mjs` ruft zweimal `tauri build` auf. Für den System-Installer stattdessen `pnpm tauri bundle --bundles nsis --config src-tauri/tauri.system.conf.json` (ohne neu zu kompilieren). Lokal unter Windows geprüft (2027-01-01): 4 s, beide Installer in Ordnung.
 - **Nur bei Bedarf – Instanzliste nicht mehr im Browserspeicher:** aus den `modhaven-instance.json` der Instanzen lesen. Erst nötig, wenn trotz verkleinerter Icons wieder `QuotaExceededError` auftritt (sehr viele große Packs).
 - **Einstellungen in einklappbare Kategorien:** Konto und Anbieter, Speicherort und Java, Startoptionen, Minecraft-Abgleich, App-Verhalten (Discord, Links, Ausblenden); die Seite merkt sich, was offen ist.
 - **Fingerabdruck ohne Größengrenze:** `jar_fingerprint_cached` (`mods.rs`) liest die Datei ganz in den Speicher und überspringt alles über 150 MB. Stattdessen blockweise in zwei Durchläufen rechnen (erst gefilterte Länge zählen, dann Hash).

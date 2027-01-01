@@ -45,8 +45,9 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - The Log page can show the Minecraft log (`logs/latest.log`) of any instance, live while the game runs, next to the Modhaven log. Each instance card has a "⋯" menu to move it into a group (existing, new or none) and to jump to its log.
 - Open `modrinth://` links (the install button on modrinth.com) for modpacks and mods. Inside Modhaven this always works; for links from your browser: on Linux Modhaven is offered as an application for `modrinth://` and `curseforge://` (the browser asks, nothing is overridden); on Windows turn on "Open modrinth:// links with Modhaven" or "Open curseforge:// links with Modhaven" in Settings (both off by default, so the Modrinth and CurseForge apps keep their links; turning a switch off restores the previous handler).
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
+- At startup, instances found in the storage folder but missing from the list are added back automatically.
 - Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
-- Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Daten` beside it.
+- Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Data` beside it (an existing `Modhaven-Daten` folder from earlier versions stays in use).
 - Use command-line arguments (`--help`, `--version`, `--launch NAME`, `--show NAME`, `--import FILE|curseforge://…`, `--dir FOLDER`); a running Modhaven receives the command. Create a desktop shortcut for an instance from its settings.
 - Stop a hanging instance with the "Stop" button (soft stop first, "Force quit" after 15 s).
 - Add extra Java arguments globally and per instance (appended after the memory flags).

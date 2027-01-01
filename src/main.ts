@@ -8,7 +8,7 @@ import { findModDetail } from "./mods";
 import { renderInstances } from "./instances";
 import { applyLaunchState, launchStates, openBlockedModsDialog, processCliActions } from "./launch";
 import { activePage, importProgress, packProgressHandler, setActivePage, setCloseToTrayDefault } from "./state";
-import { Pack, PackProgress, Page } from "./types";
+import { Instance, Pack, PackProgress, Page } from "./types";
 import { closeModal, toast } from "./ui";
 import { render } from "./views";
 import { installErrorLog } from "./errorlog";
@@ -62,6 +62,15 @@ if(instances().length&&!startOnDiscover)setActivePage("Meine Instanzen");
 window.addEventListener("modhaven-icons",()=>{if(activePage==="Meine Instanzen")renderInstances();});
 if(instances().some(hasLargeIcon))save(instanceName,instances());
 render();
+// Instanzen, die auf der Platte liegen, aber in der Liste fehlen (z. B. nach einem fehlgeschlagenen Speichern), ergänzen.
+// Es wird nur hinzugefügt: vorhandene Einträge, Reihenfolge und Gruppen bleiben.
+void invoke<Instance[]>("list_stored_instances").then(found=>{
+  const known=instances();
+  const missing=found.filter((item,index)=>found.findIndex(other=>other.id===item.id)===index&&!known.some(entry=>entry.id===item.id||entry.path===item.path));
+  if(!missing.length)return;
+  save(instanceName,[...known,...missing]);
+  if(activePage==="Meine Instanzen")renderInstances();
+}).catch(()=>{});
 
 void invoke<boolean>("close_to_tray_default").then(value=>{setCloseToTrayDefault(value);}).catch(()=>{}).then(()=>invoke("set_close_to_tray",{enabled:closeToTray()})).catch(()=>{});
 
