@@ -128,9 +128,13 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Neue Funktionen kommen auf eigene Branches.
 - Version 0.2.0 (dieser Stand); die geplanten Funktionen kommen ab 0.3.0, reine Fehlerkorrekturen als 0.2.x. Release veröffentlicht, `modhaven-bin` steht auf 0.2.0.
 
+## Branch `fix-0.2.1` (ungetestet)
+
+- Instanzliste: Beim Start ergänzt `main.ts` Instanzen, die `list_stored_instances` (`storage.rs`) auf der Platte findet und die in localStorage fehlen. Es wird nur hinzugefügt.
+- Portabler Modus: neue Installationen nutzen `Modhaven-Data`, ein vorhandener Ordner `Modhaven-Daten` bleibt in Benutzung (`paths.rs`); Text in `portable.txt` englisch.
+
 ## Geplante Funktionen (noch nicht begonnen; je auf eigenem Branch)
 
-- **Portabler Modus auf Englisch (0.2.1 oder 0.3.0):** Text in `portable.txt` übersetzen (auch in `scripts/build-installers.mjs`). Neue portable Installationen legen `Modhaven-Data` an; ein vorhandener Ordner `Modhaven-Daten` wird unverändert weiter benutzt (nichts verschieben oder löschen).
 - **Update-Hinweis (0.3.0):** Modhaven fragt beim Start das neueste veröffentlichte GitHub-Release ab und zeigt bei neuerer Version einen Hinweis mit Link. Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
 - **Windows-Release schneller bauen (0.3.0):** `scripts/build-installers.mjs` ruft zweimal `tauri build` auf. Für den System-Installer stattdessen `pnpm tauri bundle --bundles nsis --config src-tauri/tauri.system.conf.json` (ohne neu zu kompilieren). Vorher lokal unter Windows prüfen.
 - **Nur bei Bedarf – Instanzliste nicht mehr im Browserspeicher:** aus den `modhaven-instance.json` der Instanzen lesen. Erst nötig, wenn trotz verkleinerter Icons wieder `QuotaExceededError` auftritt (sehr viele große Packs).

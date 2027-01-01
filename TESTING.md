@@ -20,6 +20,11 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 - [x] Gesperrte Mods über 150 MB (z. B. The Immersive Music Mod, `timm-1.0.4.jar`): Die Datei im Downloads-Ordner wird erkannt und in die Instanz übernommen.
 - [x] Speicher voll: Nach dem Update startet Modhaven mit allen Instanz-Icons, und ein Modpack lässt sich installieren, ohne `QuotaExceededError` im Log.
 
+## Branch `fix-0.2.1`
+
+- [ ] Instanz, die auf der Platte liegt, aber nicht in der Liste steht (z. B. Instanzordner von Hand in `instances` kopiert, mit neuer `id` in `modhaven-instance.json`), erscheint nach dem Neustart; Reihenfolge und Gruppen der anderen bleiben.
+- [ ] (Windows) Portabel neu entpackt: es entsteht `Modhaven-Data`. Mit vorhandenem `Modhaven-Daten` daneben werden die alten Instanzen weiter angezeigt.
+
 ## Darf danach laufen
 
 - [x] (Linux) Paket installieren, danach im Browser einen modrinth:// oder curseforge://-Link öffnen: Firefox/Chromium fragt nach der Anwendung und listet Modhaven; ein vorhandener Standard (Modrinth-App) bleibt unverändert. **Braucht ein sauberes System (VM, Windows Sandbox, frisches Konto), weil Einträge der anderen Apps sonst schon vorhanden sind.**
@@ -28,7 +33,7 @@ Erledigte Punkte stehen hier nicht mehr (Zusammenfassung in `HANDOFF.md`, Abschn
 - [x] Instanz-Karten ohne Griff ziehen (Kacheln, Liste, Tabelle): Verschieben und Gruppenwechsel klappen; Knöpfe, Name und Icon reagieren weiter auf Klick.
 - [x] Kachel-Menü „⋯“: In Gruppe verschieben (bestehende, neue, „Aus Gruppe nehmen“) und „Log anzeigen“.
 - [x] Fenstergröße/Vollbild über `options.txt`, Wiederanzeigen des versteckten Fensters, Spielzeit in einem echten Start.
-- [ ] (Linux) Titelleisten-Symbol: GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance). Nach dem ersten Release außerdem das PKGBUILD `modhaven` (KDE/Wayland ist mit `modhaven-git` und `modhaven-bin` bestätigt).
+- [ ] (Linux) Titelleisten-Symbol: GNOME (Ubuntu/Fedora) und X11 (Mint): Symbol im Dock/Taskleiste, nur ein Fenster pro Start (Single-Instance). (KDE/Wayland ist mit den PKGBUILDs bestätigt.)
 - [x] (Linux) Standard „Im Tray weiterlaufen“ auf KDE und Cinnamon.
 - [x] (Linux) AppImage starten.
 - [x] (Linux) Modpack-Installation auf Ubuntu, Fedora und Mint (in VMs nicht testbar, blockiert nichts; auf Arch geprüft).
