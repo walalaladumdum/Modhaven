@@ -94,6 +94,8 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 - Der Nutzer bevorzugt konkrete Änderungen und verständliche, knappe Erklärungen auf Deutsch. Er baut die App oft selbst. Größere Änderungen kamen als Python-Skripte mit Textanker (`apply_*.py`), die er im Projektordner ausführt; kleine Änderungen (eine Zeile) nennt man ihm besser direkt.
 - Git: Claude committet und pusht nur auf ausdrücklichen Wunsch und erst, wenn der Nutzer getestet hat, direkt auf `master` (außer bei größeren Umbauten, die auf einem Branch liegen). Bei jedem Commit/Push auch `README.md` und `HANDOFF.md` aktualisieren.
+- Ausnahme (seit 2027-01-01): Reine Doku-Änderungen (`TESTING.md`, `HANDOFF.md`, `README.md`, `CHANGELOG.md`), die der Nutzer selbst verlangt hat, committet und pusht Claude auf dem Arbeitsbranch ohne Rückfrage und sagt danach, was drin ist. Code (auch Fehlerkorrekturen), alles auf `master`, Merges und Versionsänderungen brauchen weiterhin sein OK.
+- `TESTING.md` gibt es nur auf Arbeitsbranches. Auf `master` hat der Nutzer sie gelöscht; beim Merge eines Branches wird sie nicht mit übernommen.
 - Keine Tests hinzufügen oder ausführen, wenn der Nutzer nicht darum bittet. Build-/Typprüfungen sind davon zu unterscheiden (`pnpm build`, `cargo check`).
 - Die Prüfumgebung von Claude kompiliert nur (Linux); GUI und Windows-Verhalten sind dort nicht getestet. `cfg(windows)`-Code lässt sich dort nicht kompilieren.
 - Verworfen: Konsolen-Wrapper `modhaven.com`, helles Theme, `.tar.gz` im Release.
