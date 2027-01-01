@@ -144,10 +144,13 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - Instanzliste: Beim Start ergänzt `main.ts` Instanzen, die `list_stored_instances` (`storage.rs`) auf der Platte findet und die in localStorage fehlen. Es wird nur hinzugefügt.
 - Portabler Modus: neue Installationen nutzen `Modhaven-Data`, ein vorhandener Ordner `Modhaven-Daten` bleibt in Benutzung (`paths.rs`); Text in `portable.txt` englisch.
 
+## Auf `dev`, noch ungetestet (für 0.3.0)
+
+- Update-Hinweis: `check_for_update`/`open_release_page` (`update.rs`) fragen beim Start `releases/latest` ab und zeigen bei höherer Version einen Knopf in der Seitenleiste. Kein Download; Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
+- Windows-Build: `scripts/build-installers.mjs` baut den System-Installer mit `tauri bundle` statt eines zweiten `tauri build` (lokal am 2027-01-01 geprüft: 4 s).
+
 ## Geplante Funktionen (noch nicht begonnen; auf `dev`, 1–2 je Runde)
 
-- **Update-Hinweis (0.3.0):** Modhaven fragt beim Start das neueste veröffentlichte GitHub-Release ab und zeigt bei neuerer Version einen Hinweis mit Link. Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
-- **Windows-Release schneller bauen (0.3.0):** `scripts/build-installers.mjs` ruft zweimal `tauri build` auf. Für den System-Installer stattdessen `pnpm tauri bundle --bundles nsis --config src-tauri/tauri.system.conf.json` (ohne neu zu kompilieren). Lokal unter Windows geprüft (2027-01-01): 4 s, beide Installer in Ordnung.
 - **Nur bei Bedarf – Instanzliste nicht mehr im Browserspeicher:** aus den `modhaven-instance.json` der Instanzen lesen. Erst nötig, wenn trotz verkleinerter Icons wieder `QuotaExceededError` auftritt (sehr viele große Packs).
 - **Einstellungen in einklappbare Kategorien:** Konto und Anbieter, Speicherort und Java, Startoptionen, Minecraft-Abgleich, App-Verhalten (Discord, Links, Ausblenden); die Seite merkt sich, was offen ist.
 - **Fingerabdruck ohne Größengrenze:** `jar_fingerprint_cached` (`mods.rs`) liest die Datei ganz in den Speicher und überspringt alles über 150 MB. Stattdessen blockweise in zwei Durchläufen rechnen (erst gefilterte Länge zählen, dann Hash).

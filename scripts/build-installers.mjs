@@ -9,8 +9,8 @@ const prefix = `Modhaven-${version}-Windows-x86_64`;
 const nsisDir = join("src-tauri", "target", "release", "bundle", "nsis");
 mkdirSync(out, { recursive: true });
 
-function build(extraArgs, target) {
-  execSync(`pnpm tauri build ${extraArgs}`, { stdio: "inherit" });
+function build(command, target) {
+  execSync(`pnpm tauri ${command}`, { stdio: "inherit" });
   const newest = readdirSync(nsisDir)
     .filter((name) => name.endsWith("-setup.exe"))
     .map((name) => ({ name, time: statSync(join(nsisDir, name)).mtimeMs }))
@@ -20,8 +20,9 @@ function build(extraArgs, target) {
   console.log("Fertig:", join(out, target));
 }
 
-build("", `${prefix}-Setup-User.exe`);
-build("--config src-tauri/tauri.system.conf.json", `${prefix}-Setup-System.exe`);
+build("build", `${prefix}-Setup-User.exe`);
+// Der System-Installer unterscheidet sich nur im Installationsmodus: neu bündeln reicht, ohne neu zu kompilieren.
+build("bundle --bundles nsis --config src-tauri/tauri.system.conf.json", `${prefix}-Setup-System.exe`);
 
 // Portable ZIP: modhaven.exe + portable.txt (schaltet den portablen Modus ein)
 const stage = join(out, "portable");
