@@ -146,7 +146,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 ## Auf `dev`, noch ungetestet (für 0.3.0)
 
-- Update-Hinweis: `check_for_update`/`open_release_page` (`update.rs`) fragen beim Start `releases/latest` ab und zeigen bei höherer Version einen Knopf in der Seitenleiste. Kein Download; Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
+- Update-Hinweis: `check_for_update`/`open_release_page` (`update.rs`) fragen beim Start die Release-Liste ab (Vorabversionen zählen mit, weil die Releases vorerst absichtlich als „Pre-release“ markiert sind) und zeigen bei höherer Version einen Knopf in der Seitenleiste. Kein Download; Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
 - Windows-Build: `scripts/build-installers.mjs` baut den System-Installer mit `tauri bundle` statt eines zweiten `tauri build` (lokal am 2027-01-01 geprüft: 4 s).
 
 ## Geplante Funktionen (noch nicht begonnen; auf `dev`, 1–2 je Runde)
