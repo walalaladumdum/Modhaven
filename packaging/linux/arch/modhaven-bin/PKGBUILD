@@ -2,7 +2,7 @@
 # Installiert das fertige Paket aus dem GitHub-Release (kein Kompilieren nötig).
 # Nach dem Veröffentlichen des Releases einmal `updpkgsums` ausführen, um die Prüfsummen einzutragen.
 pkgname=modhaven-bin
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Minecraft modpack launcher for CurseForge and Modrinth (prebuilt release)"
 arch=('x86_64')
@@ -18,7 +18,7 @@ options=('!strip')
 source=("Modhaven-${pkgver}-Debian-Ubuntu-x86_64.deb::https://github.com/walalaladumdum/Modhaven/releases/download/v${pkgver}/Modhaven-${pkgver}-Debian-Ubuntu-x86_64.deb"
         "LICENSE::https://raw.githubusercontent.com/walalaladumdum/Modhaven/v${pkgver}/LICENSE")
 noextract=("Modhaven-${pkgver}-Debian-Ubuntu-x86_64.deb")
-sha256sums=('f353d38b7b78f9eca07aa6e4238b2bfe66a14421d2d58804b5aecd7350dee89b'
+sha256sums=('81fe449fc533bba9239a5c9bdd0fba4b933d3636512a1278bab0927978713a70'
             'SKIP')
 
 package() {

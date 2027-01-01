@@ -12,7 +12,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Install supported modpacks as separate Minecraft instances, or create a custom instance.
 - Add, update, and remove compatible mods, resource packs, and shaders. A separate "Add" menu suggests well-known mods (Sodium, JEI, Mouse Tweaks, …) that fit the instance's Minecraft version and loader; the search field in the content dialog only filters what is already installed.
 - Required dependencies of a mod are installed automatically (Modrinth `required`, CurseForge relation type 3).
-- Search a mod, see which Minecraft versions and loaders it supports, and install it into a new instance ("Mod suchen" on the instances page). A button opens the mod's Modrinth/CurseForge page inside Modhaven, like for modpacks.
+- Search a mod, see which Minecraft versions and loaders it supports, and install it into a new instance ("Find mod" on the instances page). A button opens the mod's Modrinth/CurseForge page inside Modhaven, like for modpacks.
 - Enable or disable individual mods without deleting their files.
 - Check for newer versions of installed modpacks; updates are not applied automatically.
 - Configure Java and memory separately for each instance.
@@ -25,13 +25,13 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Scan for and reconnect a shared instance folder after reinstalling the app or when using Windows/Linux dual boot. App settings and login tokens stay in the current operating system's own configuration/data folders.
 - Export and import Modhaven instance archives, including saves and configuration files.
 - Rename instances and change their icons by clicking the name or icon; move the instance storage location.
-- Reorder instances by dragging a card (or its handle) and group them (group headings; drop onto another card or heading to move between groups). Group headings, including "Ohne Gruppe" (ungrouped), can be dragged to change the order of the groups.
+- Reorder instances by dragging a card (or its handle) and group them (group headings; drop onto another card or heading to move between groups). Group headings, including "Ungrouped", can be dragged to change the order of the groups.
 - Open the instance folder, export or delete an instance from its settings, which scroll.
 - Show per-instance size and pack statistics; delete instances including their data.
 - Import instances from other launchers (bulk import, icons, open folder).
 - Sign in with a Microsoft account, check the account connection, and launch Minecraft.
 - Upload a Java Edition skin (the Steve/Alex model is detected from the image in the skin library), and equip or hide capes already owned by the account.
-- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Fehlende Mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name; files over 150 MB by name only) and copies them into the instance.
+- Respect CurseForge file availability and third-party download restrictions; blocked files are not fetched through alternate sources. Blocked mods, resource packs and shaders are listed per instance ("Missing mods"); download them manually and Modhaven finds them in the Downloads folder (by file hash or name; files over 150 MB by name only) and moves them into the instance. They are also kept in the shared mod cache, so other modpacks that need the same file find it automatically.
 - Identify mods by file hash (Modrinth SHA-1, CurseForge fingerprint) and keep their real file names; a button in the content dialog renames leftover `projectId-fileId.jar` files.
 - Start quickly: shared cache for libraries, assets, versions and Java checks across instances, hard-linked mod cache, parallel downloads, loader pre-installation, and the Microsoft login refreshed at app start and kept only in RAM.
 - Show an animated 3D skin preview with cape in the settings.
@@ -41,18 +41,17 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Recover from a WebView2 that fails to start: the window is reloaded after 10 s and Modhaven restarts itself once if the interface still does not respond.
 - Run in the system tray, optionally keeping Modhaven running when the window is closed. Only one Modhaven instance runs at a time. The tray menu (and a left click on the icon where supported) shows or hides the window; Ctrl+Q quits Modhaven completely.
 - The log (Settings) also records errors and messages shown in the app, so notices that disappear can still be read there.
-- The popular-modpacks list in Discover is stored locally and refreshed at most about once a day (button "Liste aktualisieren" or the search button forces a refresh); your own searches are always live. Without a connection the last saved list is shown.
+- The popular-modpacks list in Discover is stored locally and refreshed at most about once a day (button "Refresh list" or the search button forces a refresh); your own searches are always live. Without a connection the last saved list is shown.
 - The Log page can show the Minecraft log (`logs/latest.log`) of any instance, live while the game runs, next to the Modhaven log. Each instance card has a "⋯" menu to move it into a group (existing, new or none) and to jump to its log.
-- Blocked CurseForge mods you download manually are moved from your Downloads folder into the instance once detected, so the folder does not fill up with `.jar` files. They are also kept in the shared mod cache (hard-linked into the instance), so other modpacks that need the same file find it automatically.
 - Open `modrinth://` links (the install button on modrinth.com) for modpacks and mods. Inside Modhaven this always works; for links from your browser: on Linux Modhaven is offered as an application for `modrinth://` and `curseforge://` (the browser asks, nothing is overridden); on Windows turn on "Open modrinth:// links with Modhaven" or "Open curseforge:// links with Modhaven" in Settings (both off by default, so the Modrinth and CurseForge apps keep their links; turning a switch off restores the previous handler).
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
 - Keep all app settings (storage location, Java folder, global launch options) in one file, `modhaven-settings.json`.
 - Offer a portable mode: a `portable.txt` next to the executable keeps all data in `Modhaven-Daten` beside it.
 - Use command-line arguments (`--help`, `--version`, `--launch NAME`, `--show NAME`, `--import FILE|curseforge://…`, `--dir FOLDER`); a running Modhaven receives the command. Create a desktop shortcut for an instance from its settings.
-- Stop a hanging instance with the "Beenden" button (soft stop first, "Erzwingen" after 15 s).
+- Stop a hanging instance with the "Stop" button (soft stop first, "Force quit" after 15 s).
 - Add extra Java arguments globally and per instance (appended after the memory flags).
-- Choose the interface color (green, teal, blue, violet, pink, amber, gray) in Settings → Design.
-- Use the interface in German or English. The language follows the system language (German system → German, otherwise English) and can be changed in Settings → Design. Translations live in `src/i18n-en.ts` (German text → English; `{}` marks a placeholder in the key, `{0}`, `{1}` … in the value).
+- Choose the interface color (green, teal, blue, violet, pink, amber, gray) in Settings → Appearance.
+- Use the interface in German or English. The language follows the system language (German system → German, otherwise English) and can be changed in Settings → Appearance. Translations live in `src/i18n-en.ts` (German text → English; `{}` marks a placeholder in the key, `{0}`, `{1}` … in the value).
 - Optionally sync selected Minecraft options (controls, graphics, sound, language, server list) between instances.
 - Optionally show a Discord Rich Presence ("Playing <instance>") while Minecraft runs (off by default).
 - Start a modpack through a shortcut or `--launch` without the window flashing up (when "hide Modhaven while playing" is on).
@@ -109,13 +108,11 @@ Packages are available on the [Releases](https://github.com/walalaladumdum/Modha
 
 **Notes**
 
-- On GNOME the tray icon only appears with the "AppIndicator" shell extension (preinstalled on Ubuntu, otherwise `gnome-shell-extension-appindicator`). Because of that, "keep running in the tray when closing" is off by default on GNOME and on elsewhere; you can change it in Settings.
+- On GNOME the tray icon only appears with the "AppIndicator" shell extension (preinstalled on Ubuntu, otherwise `gnome-shell-extension-appindicator`). Because of that, "keep running in the tray when closing" is off by default on GNOME and on by default elsewhere; you can change it in Settings.
 - Modhaven sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Linux to avoid rendering glitches in WebKitGTK (stripes or an empty window on some systems). Set the variable yourself to override it.
 - Saving the Microsoft login needs a running keyring (`gnome-keyring` or `kwallet`).
 
-**Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install and start, sign-in works, and Minecraft has been launched successfully. The AppImage has not been tested yet.
-
-**Known issues:** under KDE/Wayland the window icon was missing in the title bar because the window name (`modhaven`) did not match the desktop file name of the Tauri packages (`Modhaven.desktop`). Modhaven now reports itself as `Modhaven` and all packages use `Modhaven.desktop`; this still has to be confirmed on KDE/Wayland.
+**Tested on:** Arch Linux (KDE Plasma, Wayland) in everyday use. On Fedora, Ubuntu (GNOME) and Linux Mint (Cinnamon, X11) the packages install and start, sign-in works, and Minecraft has been launched successfully. The AppImage starts as well. The title bar icon is confirmed on KDE/Wayland; on GNOME and X11 it still has to be checked.
 
 ## Microsoft sign-in
 

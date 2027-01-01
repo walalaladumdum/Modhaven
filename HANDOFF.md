@@ -82,6 +82,7 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 - `.github/workflows/release.yml` startet bei einem Tag `v*` (oder manuell über „Run workflow“): Windows (`pnpm installers` → `Modhaven-<Version>-Windows-x86_64-Setup-User.exe`, `…-Setup-System.exe`, `…-Portable.zip`), Linux (ubuntu-22.04, `pnpm tauri build --bundles deb,rpm,appimage`, danach umbenannt zu `Modhaven-<Version>-Debian-Ubuntu-x86_64.deb`, `…-Fedora-x86_64.rpm`, `…-Linux-x86_64.AppImage`; Schema `Modhaven-<Version>-<System>-<Architektur>-<Art>`), danach ein **Release-Entwurf** (`softprops/action-gh-release`, nur bei Tags), den der Nutzer prüft und veröffentlicht. Der Workflow läuft; Windows-Installer sind nicht signiert (SmartScreen-Warnung).
 - Testpakete ohne Release: Workflow „Release“ von Hand starten („Run workflow“, Branch wählen); ohne Tag entsteht kein Release-Entwurf, die Pakete hängen als Artefakte am Lauf (`publish` legt nur bei Tags einen Entwurf an). Für `modhaven-bin` eine lokale Testkopie des PKGBUILD mit der heruntergeladenen `.deb` als `source` nutzen. Ein Tag wie `v0.1.1-rc1` erzeugt einen Entwurf, der nicht veröffentlicht werden muss (Tags pusht der Nutzer selbst). Tests, die in den Linux-VMs nicht möglich sind (Modpack-Start), blockieren eine Version nicht.
 - Neue Version: Nummer in den drei Dateien erhöhen, committen, Tag `vX.Y.Z` setzen und pushen. Das Pushen von Tags ist aus der Claude-Umgebung gesperrt (HTTP 403), der Nutzer setzt den Tag selbst. Danach `modhaven-bin` mit `updpkgsums` aktualisieren. Achtung: `modhaven-bin` lädt den `.deb` unter dem neuen Namen; für v0.1.0 (alter Name `Modhaven_0.1.0_amd64.deb`) funktioniert es erst ab dem nächsten Release.
+- `CHANGELOG.md` bei jeder neuen Version ergänzen (neueste oben, englisch); derselbe Text kommt in die Release-Notizen auf GitHub.
 
 ## Zusammenarbeit mit dem Nutzer
 
@@ -125,10 +126,13 @@ Modhaven ist ein Desktop-Launcher für Minecraft: Java Edition. Er macht Modpack
 
 - `refactor-module-3` ist in `master` gemergt; alle Punkte unter „Muss vor dem Merge geprüft sein“ waren abgehakt. Offen ist laut `TESTING.md` das Titelleisten-Symbol unter GNOME und X11.
 - Neue Funktionen kommen auf eigene Branches.
-- Version 0.2.0 (dieser Stand); die geplanten Funktionen kommen ab 0.3.0, reine Fehlerkorrekturen als 0.2.x. Nach dem Release `modhaven-bin` auf `pkgver=0.2.0` setzen und `updpkgsums` ausführen.
+- Version 0.2.0 (dieser Stand); die geplanten Funktionen kommen ab 0.3.0, reine Fehlerkorrekturen als 0.2.x. Release veröffentlicht, `modhaven-bin` steht auf 0.2.0.
 
 ## Geplante Funktionen (noch nicht begonnen; je auf eigenem Branch)
 
+- **Portabler Modus auf Englisch (0.2.1 oder 0.3.0):** Text in `portable.txt` übersetzen (auch in `scripts/build-installers.mjs`). Neue portable Installationen legen `Modhaven-Data` an; ein vorhandener Ordner `Modhaven-Daten` wird unverändert weiter benutzt (nichts verschieben oder löschen).
+- **Update-Hinweis (0.3.0):** Modhaven fragt beim Start das neueste veröffentlichte GitHub-Release ab und zeigt bei neuerer Version einen Hinweis mit Link. Selbst-Update (Tauri-Updater, braucht Signaturschlüssel) bei Bedarf später.
+- **Windows-Release schneller bauen (0.3.0):** `scripts/build-installers.mjs` ruft zweimal `tauri build` auf. Für den System-Installer stattdessen `pnpm tauri bundle --bundles nsis --config src-tauri/tauri.system.conf.json` (ohne neu zu kompilieren). Vorher lokal unter Windows prüfen.
 - **Nur bei Bedarf – Instanzliste nicht mehr im Browserspeicher:** aus den `modhaven-instance.json` der Instanzen lesen. Erst nötig, wenn trotz verkleinerter Icons wieder `QuotaExceededError` auftritt (sehr viele große Packs).
 - **Einstellungen in einklappbare Kategorien:** Konto und Anbieter, Speicherort und Java, Startoptionen, Minecraft-Abgleich, App-Verhalten (Discord, Links, Ausblenden); die Seite merkt sich, was offen ist.
 - **Fingerabdruck ohne Größengrenze:** `jar_fingerprint_cached` (`mods.rs`) liest die Datei ganz in den Speicher und überspringt alles über 150 MB. Stattdessen blockweise in zwei Durchläufen rechnen (erst gefilterte Länge zählen, dann Hash).
