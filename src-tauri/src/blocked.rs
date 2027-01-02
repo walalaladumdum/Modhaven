@@ -132,6 +132,9 @@ pub(crate) async fn collect_blocked_mods(app: tauri::AppHandle, instance_id: Str
             let same_name = candidates.iter().any(|c| c.0.to_lowercase() == wanted);
             let same_hash = item.fingerprint != 0 && candidates.iter().any(|c| c.2 == item.fingerprint as u32);
             let summary = format!("Gesperrte Mod nicht gefunden: {} (erwartet: \"{}\", Fingerabdruck {}); Dateien im Downloads-Ordner: {}, Name gleich: {}, Fingerabdruck gleich: {}", item.name, item.file_name, item.fingerprint, candidates.len(), if same_name { "ja" } else { "nein" }, if same_hash { "ja" } else { "nein" });
+            // Bei sehr großen Dateien den berechneten Wert mitschreiben (0 = nicht berechnet, Datei älter als 7 Tage oder nicht lesbar).
+            let large: String = candidates.iter().filter(|c| c.1.metadata().is_ok_and(|m| m.len() > 150 * 1024 * 1024)).map(|c| format!("; große Datei \"{}\": Fingerabdruck {}", c.0, c.2)).collect();
+            let summary = summary + &large;
             if let Ok(mut last) = LAST.get_or_init(|| Mutex::new(String::new())).lock() {
                 if !last.contains(&summary) { last.push_str(&summary); last.push('\n'); log_info(&app, summary); }
             }
