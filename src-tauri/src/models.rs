@@ -121,10 +121,6 @@ pub(crate) struct InstanceInfo {
     #[serde(default)]
     pub(crate) wrapper_command: String,
     #[serde(default)]
-    pub(crate) mangohud: bool,
-    #[serde(default)]
-    pub(crate) gamemode: bool,
-    #[serde(default)]
     pub(crate) java_args: String,
     #[serde(default)]
     pub(crate) sync_options: bool,

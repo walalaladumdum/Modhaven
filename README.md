@@ -46,7 +46,7 @@ Modhaven is a desktop launcher for discovering Minecraft: Java Edition modpacks 
 - Show a hint in the sidebar when a newer release is available on GitHub (checked at startup; nothing is downloaded or installed automatically).
 - Settings are grouped into collapsible categories; the app remembers which ones are open.
 - Filter modpack search by one or more categories; packs must match all selected ones (Skyblock is only available from CurseForge).
-- On Linux, switch MangoHud and GameMode on globally or per instance (both must be installed).
+- On Linux, switch MangoHud and GameMode on in the launch options (both must be installed).
 - Open `modrinth://` links (the install button on modrinth.com) for modpacks and mods. Inside Modhaven this always works; for links from your browser: on Linux Modhaven is offered as an application for `modrinth://` and `curseforge://` (the browser asks, nothing is overridden); on Windows turn on "Open modrinth:// links with Modhaven" or "Open curseforge:// links with Modhaven" in Settings (both off by default, so the Modrinth and CurseForge apps keep their links; turning a switch off restores the previous handler).
 - Open `curseforge://install?addonId=…&fileId=…` links (the install button on curseforge.com) with the install dialog for that modpack and file; blocked files stay blocked.
 - At startup, instances found in the storage folder but missing from the list are added back automatically.

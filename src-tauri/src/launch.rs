@@ -149,7 +149,7 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
     };
 
     let global_settings = read_global_launch_settings(&app)?;
-    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false, java_args: info.java_args.clone(), mangohud: info.mangohud, gamemode: info.gamemode };
+    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false, java_args: info.java_args.clone(), mangohud: false, gamemode: false };
     validate_launch_settings(&global_settings)?;
     validate_launch_settings(&instance_settings)?;
 
@@ -386,8 +386,8 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
 
     let wrapper = if instance_settings.wrapper_command.trim().is_empty() { &global_settings.wrapper_command } else { &instance_settings.wrapper_command };
     let mut wrapper_parts = parse_wrapper_command(wrapper)?;
-    let mangohud = cfg!(target_os = "linux") && (global_settings.mangohud || instance_settings.mangohud);
-    let gamemode = cfg!(target_os = "linux") && (global_settings.gamemode || instance_settings.gamemode);
+    let mangohud = cfg!(target_os = "linux") && global_settings.mangohud;
+    let gamemode = cfg!(target_os = "linux") && global_settings.gamemode;
     let mut mangohud_active = false;
     // Reihenfolge: gamemoderun mangohud <eigener Wrapper> java …
     for (wanted, program) in [(mangohud, "mangohud"), (gamemode, "gamemoderun")] {
