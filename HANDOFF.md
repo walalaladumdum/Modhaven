@@ -150,7 +150,7 @@ Getestet unter Windows und gemergt am 2027-01-01, zusammen mit den Korrekturen a
 
 ## Auf `dev`, noch ungetestet (für 0.3.0)
 
-- Einstellungen in Kategorien (`settings.ts`, `<details class="settings-category">`; offene Kategorien in localStorage `modhaven.openSettings`). „Während des Spielens ausblenden“ speichert jetzt sofort.
+- Einstellungen in Kategorien (`settings.ts`, `<details class="settings-category">`; offene Kategorien in localStorage `modhaven.openSettings`; Skin und Cape als eigene Kategorie). „Während des Spielens ausblenden“ speichert jetzt sofort.
 - Fingerabdruck ohne Größengrenze: `file_fingerprint` (`mods.rs`) liest in Blöcken in zwei Durchläufen; `cf_fingerprint` entfällt. Für `timm-1.0.4.jar` sollte 2737845132 herauskommen (nicht geprüft).
 
 ## Geplante Funktionen (noch nicht begonnen; auf `dev`, 1–2 je Runde)

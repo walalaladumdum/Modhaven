@@ -9,3 +9,4 @@ Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
 - [ ] „Modhaven während des Spielens ausblenden“ umschalten, App neu starten: der Haken bleibt (wird jetzt sofort gespeichert).
 - [ ] Gesperrte Mod über 150 MB (`timm-1.0.4.jar`) umbenannt in den Downloads-Ordner legen: sie wird trotzdem gefunden.
 - [ ] „Fehlende Mods“ und „Mods erkennen“ bei einem Pack mit kleinen Mods funktionieren wie vorher.
+- [ ] Eigene Kategorie „Skin und Cape“: Skin und Cape laden, wechseln und die Skin-Bibliothek funktionieren.
