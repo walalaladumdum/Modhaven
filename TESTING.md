@@ -11,3 +11,4 @@ Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
 - [ ] (Linux) Beide je Instanz einschalten (global aus) und zusammen mit einem eigenen Wrapper.
 - [ ] (Linux) Ist ein Programm nicht installiert, steht der Hinweis beim Schalter und Minecraft startet trotzdem.
 - [ ] (Windows) Die Schalter MangoHud und GameMode sind nirgends sichtbar.
+- [ ] Mehrere Kategorien (z. B. Magie und Technik): nur Packs, die beides sind; die Liste der Auswahl schließt beim Klick daneben.

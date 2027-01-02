@@ -192,8 +192,9 @@ pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, ca
     let mut facets = vec![vec![format!("project_type:{project_type}")]];
     if !version.is_empty() { facets.push(vec![format!("versions:{version}")]); }
     if !loader.is_empty() && project_type == "mod" { facets.push(vec![format!("categories:{loader}")]); }
-    if !category.is_empty() {
-        match PACK_CATEGORIES.iter().find(|entry| entry.0 == category) {
+    for wanted in category.split(',').filter(|key| !key.is_empty()) {
+        // Jede Kategorie als eigene Facette: UND. Fehlt eine bei Modrinth, kann kein Pack alle erfüllen.
+        match PACK_CATEGORIES.iter().find(|entry| entry.0 == wanted) {
             Some((_, name, _)) if !name.is_empty() => facets.push(vec![format!("categories:{name}")]),
             _ => return Ok(Vec::new()),
         }
@@ -298,15 +299,34 @@ pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, 
     if !version.is_empty() { request = request.query(&[("gameVersion", version)]); }
     let loader_id = match loader { "forge" => Some("1"), "fabric" => Some("4"), "quilt" => Some("5"), "neoforge" => Some("6"), _ => None };
     if let Some(id) = loader_id { request = request.query(&[("modLoaderType", id)]); }
-    if !category.is_empty() {
-        let Some((_, _, name)) = PACK_CATEGORIES.iter().find(|entry| entry.0 == category) else { return Ok(Vec::new()); };
-        let Some(id) = curseforge_category_id(&client, key, name).await? else { return Ok(Vec::new()); };
-        request = request.query(&[("categoryId", id.as_str())]);
+    let mut category_ids: Vec<u64> = Vec::new();
+    for wanted in category.split(',').filter(|key| !key.is_empty()) {
+        let Some((_, _, name)) = PACK_CATEGORIES.iter().find(|entry| entry.0 == wanted) else { return Ok(Vec::new()); };
+        let Some(id) = curseforge_category_id(&client, key, name).await?.and_then(|id| id.parse().ok()) else { return Ok(Vec::new()); };
+        category_ids.push(id);
     }
-    let response: Value = request.send().await.map_err(|e| format!("CurseForge: {e}"))?
-        .error_for_status().map_err(|e| format!("CurseForge: {e}"))?
-        .json().await.map_err(|e| format!("CurseForge: {e}"))?;
-    let packs = response.get("data").and_then(Value::as_array).into_iter().flatten().map(|hit| {
+    if !category_ids.is_empty() {
+        request = request.query(&[("categoryIds", format!("[{}]", category_ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")))]);
+    }
+    // Bei mehreren Kategorien selbst auf "alle erfüllt" prüfen und notfalls weitere Seiten holen,
+    // unabhängig davon, wie CurseForge die Liste kombiniert.
+    let pages = if category_ids.len() > 1 { 5 } else { 1 };
+    let mut hits: Vec<Value> = Vec::new();
+    for page in 0..pages {
+        let mut paged = request.try_clone().ok_or("CurseForge: Anfrage konnte nicht wiederholt werden.")?;
+        if page > 0 { paged = paged.query(&[("index", (page * 40).to_string())]); }
+        let response: Value = paged.send().await.map_err(|e| format!("CurseForge: {e}"))?
+            .error_for_status().map_err(|e| format!("CurseForge: {e}"))?
+            .json().await.map_err(|e| format!("CurseForge: {e}"))?;
+        let list = response.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let full_page = list.len() >= 40;
+        hits.extend(list.into_iter().filter(|hit| category_ids.iter().all(|wanted| {
+            hit.get("categories").and_then(Value::as_array).is_some_and(|own| own.iter().any(|c| c.get("id").and_then(Value::as_u64) == Some(*wanted)))
+        })));
+        if !full_page || hits.len() >= 40 { break; }
+    }
+    hits.truncate(40);
+    let packs = hits.iter().map(|hit| {
         let logo = hit.get("logo").unwrap_or(&Value::Null);
         let latest_index = hit.get("latestFilesIndexes").and_then(Value::as_array).and_then(|a| a.first()).unwrap_or(&Value::Null);
         let version_name = text(latest_index, "gameVersion");

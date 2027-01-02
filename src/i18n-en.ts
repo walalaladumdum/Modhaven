@@ -25,6 +25,7 @@ export const en: Record<string, string> = {
  "Zeigt im Spiel Bildrate und Auslastung an.": "Shows frame rate and load in game.",
  "Stellt das System beim Spielen auf Leistung.": "Switches the system to performance while playing.",
  "Nicht installiert. Paket „{}“ über die Paketverwaltung installieren.": "Not installed. Install the “{0}” package with your package manager.",
+ "{} Kategorien": "{0} categories",
  "Entdecken": "Discover",
  "Meine Instanzen": "My instances",
  "Favoriten": "Favorites",
