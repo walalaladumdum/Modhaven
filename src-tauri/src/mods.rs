@@ -2,41 +2,76 @@
 
 use crate::*;
 
-/// CurseForge-Fingerabdruck (MurmurHash2, Seed 1, ohne Leerraum-Bytes).
-pub(crate) fn cf_fingerprint(data: &[u8]) -> u32 {
-    let filtered: Vec<u8> = data.iter().copied().filter(|b| !matches!(b, 9 | 10 | 13 | 32)).collect();
-    let m: u32 = 0x5bd1_e995;
-    let mut h: u32 = 1 ^ (filtered.len() as u32);
-    let mut chunks = filtered.chunks_exact(4);
-    for c in &mut chunks {
-        let mut k = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
-        k = k.wrapping_mul(m);
-        k ^= k >> 24;
-        k = k.wrapping_mul(m);
-        h = h.wrapping_mul(m);
-        h ^= k;
+/// Leerraum-Bytes zählen beim CurseForge-Fingerabdruck nicht mit.
+fn is_fingerprint_byte(byte: &u8) -> bool { !matches!(byte, 9 | 10 | 13 | 32) }
+
+const MURMUR_M: u32 = 0x5bd1_e995;
+
+/// CurseForge-Fingerabdruck: MurmurHash2 (Seed 1) in Stücken; die Länge ohne Leerraum-Bytes muss vorab bekannt sein.
+struct Fingerprint { h: u32, word: [u8; 4], filled: usize }
+
+impl Fingerprint {
+    fn new(filtered_len: u64) -> Self { Fingerprint { h: 1 ^ (filtered_len as u32), word: [0; 4], filled: 0 } }
+
+    fn update(&mut self, data: &[u8]) {
+        for &byte in data.iter().filter(|b| is_fingerprint_byte(b)) {
+            self.word[self.filled] = byte;
+            self.filled += 1;
+            if self.filled < 4 { continue; }
+            let mut k = u32::from_le_bytes(self.word);
+            k = k.wrapping_mul(MURMUR_M);
+            k ^= k >> 24;
+            k = k.wrapping_mul(MURMUR_M);
+            self.h = self.h.wrapping_mul(MURMUR_M);
+            self.h ^= k;
+            self.filled = 0;
+        }
     }
-    let rem = chunks.remainder();
-    match rem.len() {
-        3 => { h ^= (rem[2] as u32) << 16; h ^= (rem[1] as u32) << 8; h ^= rem[0] as u32; h = h.wrapping_mul(m); }
-        2 => { h ^= (rem[1] as u32) << 8; h ^= rem[0] as u32; h = h.wrapping_mul(m); }
-        1 => { h ^= rem[0] as u32; h = h.wrapping_mul(m); }
-        _ => {}
+
+    fn finish(self) -> u32 {
+        let mut h = self.h;
+        if self.filled > 0 {
+            for index in (0..self.filled).rev() { h ^= (self.word[index] as u32) << (8 * index); }
+            h = h.wrapping_mul(MURMUR_M);
+        }
+        h ^= h >> 13;
+        h = h.wrapping_mul(MURMUR_M);
+        h ^ (h >> 15)
     }
-    h ^= h >> 13;
-    h = h.wrapping_mul(m);
-    h ^= h >> 15;
-    h
+}
+
+/// Liest die Datei blockweise, damit auch sehr große Dateien nicht ganz im Speicher landen.
+fn read_blocks(path: &Path, mut each: impl FnMut(&[u8])) -> Option<()> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Some(()),
+            Ok(count) => each(&buffer[..count]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Zwei Durchläufe: erst die Länge ohne Leerraum-Bytes zählen, dann den Hash bilden.
+fn file_fingerprint(path: &Path) -> Option<u32> {
+    let mut length = 0u64;
+    read_blocks(path, |block| length += block.iter().filter(|b| is_fingerprint_byte(b)).count() as u64)?;
+    let mut hash = Fingerprint::new(length);
+    read_blocks(path, |block| hash.update(block))?;
+    Some(hash.finish())
 }
 
 pub(crate) fn jar_fingerprint_cached(path: &Path) -> Option<u32> {
     static CACHE: OnceLock<Mutex<std::collections::HashMap<(PathBuf, u64), u32>>> = OnceLock::new();
     let meta = path.metadata().ok()?;
-    if meta.len() == 0 || meta.len() > 150 * 1024 * 1024 { return None; }
+    if meta.len() == 0 { return None; }
     let key = (path.to_path_buf(), meta.len());
     let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Some(found) = cache.lock().ok().and_then(|c| c.get(&key).copied()) { return Some(found); }
-    let value = cf_fingerprint(&fs::read(path).ok()?);
+    let value = file_fingerprint(path)?;
     if let Ok(mut c) = cache.lock() { c.insert(key, value); }
     Some(value)
 }
@@ -70,7 +105,7 @@ pub(crate) async fn identify_instance_mods(app: tauri::AppHandle, instance_id: S
             let canonical = if disabled { disk[..disk.len() - 9].to_string() } else { disk.clone() };
             if !canonical.to_ascii_lowercase().ends_with(".jar") || known.contains(&canonical) { continue; }
             let sha1 = mc_launcher_core::io::hash::sha1_file(entry.path()).unwrap_or_default();
-            let fingerprint = fs::read(entry.path()).map(|b| cf_fingerprint(&b)).unwrap_or(0);
+            let fingerprint = file_fingerprint(&entry.path()).unwrap_or(0);
             out.push((canonical, disabled, sha1, fingerprint));
         }
         out
