@@ -184,9 +184,27 @@ async fn curseforge_category_id(client: &reqwest::Client, key: &str, wanted: &st
     Ok(CACHE.get().and_then(|list| list.iter().find(|(name, _)| name == wanted).map(|(_, id)| id.clone())))
 }
 
+/// Loader stehen im Suchergebnis unter den Kategorien, die Versionen aufsteigend unter "versions";
+/// so braucht es keine zusätzliche Abfrage pro Ergebnis.
+fn hit_loaders(hit: &Value) -> String {
+    hit.get("categories").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter_map(|name| match name {
+        "neoforge" => Some("NeoForge"), "forge" => Some("Forge"), "fabric" => Some("Fabric"), "quilt" => Some("Quilt"), _ => None,
+    }).collect::<Vec<_>>().join(" · ")
+}
+
+/// Die gesuchte Version, sonst die neueste veröffentlichte (ohne Snapshots).
+fn hit_version(hit: &Value, requested: &str) -> String {
+    let versions: Vec<&str> = hit.get("versions").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    versions.iter().find(|v| !requested.is_empty() && **v == requested)
+        .or_else(|| versions.iter().rev().find(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')))
+        .or_else(|| versions.last())
+        .map(|v| v.to_string()).unwrap_or_default()
+}
+
 pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, category: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (modpack launcher)"))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
     let mut facets = vec![vec![format!("project_type:{project_type}")]];
@@ -246,52 +264,18 @@ pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, ca
             icon: text(hit, "icon_url"),
             url: format!("https://modrinth.com/{}/{}", project_type, text(hit, "slug")),
             downloads: number(hit, "downloads"),
-            version: hit.get("versions").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).unwrap_or_default().to_string(),
-            loader: String::new(),
+            version: hit_version(hit, version),
+            loader: hit_loaders(hit),
             score: if trending { trend_score(hit) } else { number(hit, "follows") },
         }
     }).collect();
 
-    // Modrinth's search result contains game versions, but loader names live on project versions.
-    // Fill the visible pack metadata from the latest version records in a small concurrent batch.
-    let details = stream::iter(packs.into_iter().map(|mut pack| {
-        let client = client.clone();
-        let requested_version = version.to_string();
-        async move {
-            let endpoint = format!("https://api.modrinth.com/v2/project/{}/version", pack.id);
-            if let Ok(response) = client.get(endpoint).send().await {
-                if response.status().is_success() {
-                    if let Ok(versions) = response.json::<Value>().await {
-                        if let Some(records) = versions.as_array() {
-                            let selected = records.iter().find(|record| {
-                                record.get("game_versions").and_then(Value::as_array).map(|items| items.iter().any(|v| v.as_str() == Some(requested_version.as_str()))).unwrap_or(false)
-                            }).or_else(|| records.first());
-                            if let Some(record) = selected {
-                                if let Some(loaders) = record.get("loaders").and_then(Value::as_array) {
-                                    pack.loader = loaders.iter().filter_map(Value::as_str).map(|loader| match loader {
-                                        "neoforge" => "NeoForge", "forge" => "Forge", "fabric" => "Fabric", "quilt" => "Quilt", other => other,
-                                    }).collect::<Vec<_>>().join(" · ");
-                                }
-                                if let Some(versions) = record.get("game_versions").and_then(Value::as_array) {
-                                    let chosen = versions.iter().filter_map(Value::as_str).find(|v| !requested_version.is_empty() && *v == requested_version).or_else(|| versions.first().and_then(Value::as_str));
-                                    if let Some(chosen) = chosen { pack.version = chosen.to_string(); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            pack
-        }
-    })).buffer_unordered(6).collect::<Vec<_>>().await;
-    let mut details = details;
-    if trending { details.sort_by(|a, b| b.score.cmp(&a.score)); }
-    Ok(details)
+    Ok(packs)
 }
 
 pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, category: &str, key: &str, class_id: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     if key.trim().is_empty() { return Ok(Vec::new()); }
-    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let mut request = client.get("https://api.curseforge.com/v1/mods/search")
         .header("x-api-key", key)
         .query(&[("gameId", "432"), ("classId", class_id), ("pageSize", "40"), ("sortField", "2"), ("sortOrder", "desc")]);
