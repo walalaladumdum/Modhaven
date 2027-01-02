@@ -1,6 +1,6 @@
 // Seitenwechsel (render).
 import { compare, esc, favorites, fmt, instances, key, stored, view } from "./core";
-import { discoveryMarkup, renderCards, search, sortList, sortResults, setupCategoryPicker } from "./discover";
+import { discoveryMarkup, renderCards, search, sortList, sortResults, setupCategoryPicker, setupSearchForm } from "./discover";
 import { importFromLauncherDialog, importInstance } from "./importing";
 import { checkPackUpdates, createInstanceDialog } from "./instanceSettings";
 import { renderInstances } from "./instances";
@@ -19,6 +19,7 @@ export function render() {
     document.querySelector<HTMLFormElement>("#search-form")!.addEventListener("submit", e => { e.preventDefault(); void search(true); });
     document.querySelector("#sort")!.addEventListener("change", sortResults);
     setupCategoryPicker();
+    setupSearchForm();
     document.querySelector(".results-heading")?.insertAdjacentHTML("beforebegin", `<div class="library-links"><button class="button secondary" data-open-page="Favoriten">♡ Favoriten (${favorites().length})</button><button class="button secondary" data-open-page="Vergleich">⇄ Vergleich (${compare().length})</button></div>`);
     document.querySelectorAll<HTMLButtonElement>("[data-open-page]").forEach(b => b.addEventListener("click", () => { setActivePage(b.dataset.openPage as Page); render(); }));
     renderCards(sortList(packs), busy ? "Modpacks werden gesucht …" : "Noch keine Modpacks geladen");

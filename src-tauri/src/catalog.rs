@@ -278,7 +278,7 @@ pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, 
     let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let mut request = client.get("https://api.curseforge.com/v1/mods/search")
         .header("x-api-key", key)
-        .query(&[("gameId", "432"), ("classId", class_id), ("pageSize", "40"), ("sortField", "2"), ("sortOrder", "desc")]);
+        .query(&[("gameId", "432"), ("classId", class_id), ("sortField", "2"), ("sortOrder", "desc")]);
     if !query.is_empty() { request = request.query(&[("searchFilter", query)]); }
     if !version.is_empty() { request = request.query(&[("gameVersion", version)]); }
     let loader_id = match loader { "forge" => Some("1"), "fabric" => Some("4"), "quilt" => Some("5"), "neoforge" => Some("6"), _ => None };
@@ -294,16 +294,18 @@ pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, 
     }
     // Bei mehreren Kategorien selbst auf "alle erfüllt" prüfen und notfalls weitere Seiten holen,
     // unabhängig davon, wie CurseForge die Liste kombiniert.
-    let pages = if category_ids.len() > 1 { 5 } else { 1 };
+    // Beim Nachfiltern größere Seiten, damit seltener eine weitere Anfrage nötig ist.
+    let (pages, page_size) = if category_ids.len() > 1 { (5, 50) } else { (1, 40) };
+    request = request.query(&[("pageSize", page_size.to_string())]);
     let mut hits: Vec<Value> = Vec::new();
     for page in 0..pages {
         let mut paged = request.try_clone().ok_or("CurseForge: Anfrage konnte nicht wiederholt werden.")?;
-        if page > 0 { paged = paged.query(&[("index", (page * 40).to_string())]); }
+        if page > 0 { paged = paged.query(&[("index", (page * page_size).to_string())]); }
         let response: Value = paged.send().await.map_err(|e| format!("CurseForge: {e}"))?
             .error_for_status().map_err(|e| format!("CurseForge: {e}"))?
             .json().await.map_err(|e| format!("CurseForge: {e}"))?;
         let list = response.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
-        let full_page = list.len() >= 40;
+        let full_page = list.len() >= page_size;
         hits.extend(list.into_iter().filter(|hit| category_ids.iter().all(|wanted| {
             hit.get("categories").and_then(Value::as_array).is_some_and(|own| own.iter().any(|c| c.get("id").and_then(Value::as_u64) == Some(*wanted)))
         })));

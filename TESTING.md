@@ -12,3 +12,5 @@ Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
 - [ ] (Linux) Ist ein Programm nicht installiert, steht der Hinweis beim Schalter und Minecraft startet trotzdem.
 - [ ] (Windows) Die Schalter MangoHud und GameMode sind nirgends sichtbar.
 - [ ] Mehrere Kategorien (z. B. Magie und Technik): nur Packs, die beides sind; die Liste der Auswahl schließt beim Klick daneben.
+- [ ] Nach etwas suchen und Filter setzen, ein Pack als Favorit markieren, auf „Meine Instanzen“ und zurück: Suchtext, Filter, Sortierung, Überschrift und Trefferzahl sind noch da.
+- [ ] Denselben Suchbegriff innerhalb von 10 Minuten erneut suchen: die Treffer sind sofort da.

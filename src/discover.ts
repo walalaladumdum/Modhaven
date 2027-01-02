@@ -16,6 +16,10 @@ export function discoveryMarkup() {
     <div class="pack-grid" id="pack-grid"></div>`;
 }
 
+// Sucheingaben und die angezeigte Suche merken (nur bis zum Schließen), damit sie beim Seitenwechsel erhalten bleiben.
+const searchForm = { query: "", version: "", loader: "", categories: [] as string[], sort: "relevance" };
+let shownSearch: { query: string; cachedAt?: number } | null = null;
+
 function selectedCategories() { return [...document.querySelectorAll<HTMLInputElement>("#category input:checked")]; }
 
 // Aufklappliste für mehrere Kategorien: Beschriftung mitführen und bei Klick daneben schließen.
@@ -33,6 +37,26 @@ document.addEventListener("click", event => {
   const picker = document.querySelector<HTMLDetailsElement>("#category");
   if (picker?.open && !picker.contains(event.target as Node)) picker.open = false;
 });
+
+// Nach dem Neuaufbau der Seite Eingaben, Überschrift und Trefferzahl wiederherstellen.
+export function setupSearchForm() {
+  const query = document.querySelector<HTMLInputElement>("#query")!;
+  const version = document.querySelector<HTMLSelectElement>("#version")!;
+  const loader = document.querySelector<HTMLSelectElement>("#loader")!;
+  const sort = document.querySelector<HTMLSelectElement>("#sort")!;
+  query.value = searchForm.query; version.value = searchForm.version; loader.value = searchForm.loader; sort.value = searchForm.sort;
+  const boxes = [...document.querySelectorAll<HTMLInputElement>("#category input")];
+  boxes.forEach(box => { box.checked = searchForm.categories.includes(box.value); });
+  boxes[0]?.dispatchEvent(new Event("change", { bubbles: true }));
+  const remember = () => Object.assign(searchForm, { query: query.value, version: version.value, loader: loader.value, sort: sort.value, categories: selectedCategories().map(box => box.value) });
+  const form = document.querySelector("#search-form")!;
+  form.addEventListener("input", remember); form.addEventListener("change", remember); sort.addEventListener("change", remember);
+  if (!shownSearch || !packs.length) return;
+  document.querySelector("#results-title")!.textContent = shownSearch.query ? `Suchergebnisse für „${shownSearch.query}“` : "Aktuell beliebte Modpacks";
+  document.querySelector("#result-count")!.textContent = `${packs.length} Ergebnisse${shownSearch.cachedAt ? ` · gespeichert vor ${listAge(shownSearch.cachedAt)}` : ""}`;
+  const refreshButton = document.querySelector<HTMLButtonElement>("#refresh-list")!;
+  refreshButton.hidden = Boolean(shownSearch.query); refreshButton.onclick = () => void search(true);
+}
 
 export function card(p: Pack) {
   const isFav = favorites().includes(key(p));
@@ -77,6 +101,9 @@ export function sortResults() { renderCards(sortList(packs), "Keine Modpacks gef
 // weniger Anfragen an Modrinth/CurseForge und eine sofort gefüllte Liste. Eigene Suchen bleiben live.
 const LIST_MAX_AGE = 24 * 3600 * 1000;
 type ListCache = { at: number; packs: Pack[] };
+// Treffer zu Suchbegriffen nur kurz und nur im Arbeitsspeicher merken.
+const QUERY_MAX_AGE = 10 * 60 * 1000;
+const queryCache = new Map<string, ListCache>();
 
 function listAge(at: number) {
   const hours = Math.max(1, Math.round((Date.now() - at) / 3600000));
@@ -94,14 +121,26 @@ export async function search(force = false) {
   if (refreshButton) { refreshButton.hidden = Boolean(query); refreshButton.onclick = () => void search(true); }
   if (cached?.packs?.length && !force && Date.now() - cached.at < LIST_MAX_AGE) {
     setPacks(cached.packs);
+    shownSearch = { query, cachedAt: cached.at };
     const title = document.querySelector<HTMLElement>("#results-title"); if (title) title.textContent = "Aktuell beliebte Modpacks";
     const resultCount = activePage === "Entdecken" ? document.querySelector<HTMLElement>("#result-count") : null;
     if (resultCount) resultCount.textContent = `${packs.length} Ergebnisse · gespeichert vor ${listAge(cached.at)}`;
     renderCards(sortList(packs), "Keine passenden Modpacks gefunden");
     return;
   }
-  setBusy(true);
   const title = document.querySelector<HTMLElement>("#results-title"); if (title) title.textContent = query ? `Suchergebnisse für „${query}“` : "Aktuell beliebte Modpacks";
+  shownSearch = { query };
+  const queryKey = `${cacheName}|${query.toLowerCase()}`;
+  const recent = query && !force ? queryCache.get(queryKey) : undefined;
+  if (recent && Date.now() - recent.at < QUERY_MAX_AGE) {
+    setPacks(recent.packs);
+    const resultCount = activePage === "Entdecken" ? document.querySelector<HTMLElement>("#result-count") : null;
+    if (resultCount) resultCount.textContent = `${packs.length} Ergebnisse`;
+    save("modhaven.savedPacks", packs);
+    renderCards(sortList(packs), "Keine passenden Modpacks gefunden");
+    return;
+  }
+  setBusy(true);
   renderCards([], "Modrinth und CurseForge werden durchsucht …");
   try {
     setPacks(await invoke<Pack[]>("search_packs", { query, version, loader, category, curseforgeKey: localStorage.getItem(keyName) || "" }));
@@ -109,11 +148,13 @@ export async function search(force = false) {
     if (resultCount) resultCount.textContent = `${packs.length} Ergebnisse`;
     if (!localStorage.getItem(keyName)) toast("CurseForge-Key verbinden, um beide Quellen gleichzeitig zu durchsuchen.");
     save("modhaven.savedPacks", packs);
+    if (query && packs.length) queryCache.set(queryKey, { at: Date.now(), packs });
     if (!query && packs.length) { try { save(cacheName, { at: Date.now(), packs } satisfies ListCache); } catch { /* Speicher voll: Liste einfach nicht merken */ } }
   } catch (error) {
     if (cached?.packs?.length) {
       // Ohne Verbindung die zuletzt gespeicherte Liste zeigen, statt eine leere Seite.
       setPacks(cached.packs);
+      shownSearch = { query, cachedAt: cached.at };
       toast("Keine Verbindung. Die zuletzt gespeicherte Liste wird angezeigt.");
     } else {
       setPacks([]);

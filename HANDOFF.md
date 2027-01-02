@@ -154,6 +154,8 @@ Unter Windows getestet und gemergt (2027-01-01 und 2027-01-02), zusammen mit den
 
 - Kategorie-Suche mit Mehrfachauswahl (UND; CurseForge-Treffer werden zusätzlich selbst gefiltert, bis zu 5 Seiten) (`PACK_CATEGORIES` in `catalog.rs`; CurseForge-Nummern per `/v1/categories`, Zuordnung über den Namen). Später auch für die Mod-Suche.
 - MangoHud/GameMode (`launch.rs`: `gamemoderun mangohud <Wrapper> java`, dazu `MANGOHUD=1`; `get_linux_tools`). Nur global (Schalter je Instanz auf Wunsch des Nutzers entfernt). Offen: ob MangoHud bei Java/LWJGL `MANGOHUD_DLSYM=1` braucht.
+- Entdecken behält Suchtext, Filter, Sortierung, Überschrift und Trefferzahl beim Seitenwechsel bis zum Schließen (`setupSearchForm` in `discover.ts`).
+- Weniger Anfragen: Treffer zu Suchbegriffen bleiben 10 Minuten im Arbeitsspeicher; CurseForge-Seitengröße 50 statt 40 bei mehreren Kategorien.
 
 ## Geplante Funktionen (noch nicht begonnen; auf `dev`, 1–2 je Runde)
 
