@@ -10,7 +10,9 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'xdotool' 'hicolor-icon-theme')
 optdepends=('gnome-keyring: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ kwallet)'
             'kwallet: speichert die Microsoft-Anmeldung im Schlüsselbund (alternativ gnome-keyring)'
-            'java-runtime: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden')
+            'java-runtime: vorhandenes System-Java verwenden, statt das Java von Mojang zu laden'
+            'mangohud: Anzeige für Bildrate und Auslastung im Spiel'
+            'gamemode: Leistungsmodus während des Spielens')
 makedepends=('git' 'rust' 'nodejs' 'pnpm')
 # makepkg aktiviert LTO; die C-Teile von 'ring' werden dann als Bitcode gebaut,
 # den der Rust-Linker nicht lesen kann (undefined symbol ring_core_*).
