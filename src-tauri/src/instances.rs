@@ -118,7 +118,7 @@ pub(crate) fn create_instance(app: tauri::AppHandle, name: String, version: Stri
     if path.exists(){return Err("Es gibt bereits einen Instanzordner mit diesem Namen.".into());}
     let mods_path = path.join(".minecraft").join("mods");
     fs::create_dir_all(&mods_path).map_err(|e| format!("Instanzordner konnte nicht erstellt werden: {e}"))?;
-    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), pack_source: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), java_args: String::new(), sync_options: false, environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
+    let info = InstanceInfo { id, name: clean_name.to_string(), version, loader, loader_version, project_id: String::new(), pack_version_id: String::new(), pack_version_label: String::new(), pack_source: String::new(), java_path: String::new(), min_memory_mb: default_min_memory(), max_memory_mb: default_max_memory(), auto_memory: true, author_memory_mb: None, source: "Eigenes Modpack".into(), path: path.to_string_lossy().to_string(), mods: Vec::new(), icon: String::new(), pre_command: String::new(), post_command: String::new(), wrapper_command: String::new(), mangohud: false, gamemode: false, java_args: String::new(), sync_options: false, environment_variables: BTreeMap::new(), display_mode: "default".into(), window_width: default_window_width(), window_height: default_window_height(), play_time_seconds: 0 };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(path.join("modhaven-instance.json"), json).map_err(|e| e.to_string())?;
     fs::write(path.join("pack-info.txt"), format!("Minecraft: {}\nLoader: {}\n", info.version, info.loader)).map_err(|e| e.to_string())?;
@@ -145,14 +145,14 @@ pub(crate) fn rename_instance(app: tauri::AppHandle, instance_id: String, name: 
 }
 
 #[tauri::command]
-pub(crate) fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool, pre_command: String, post_command: String, wrapper_command: String, java_args: String, environment_variables: BTreeMap<String, String>, display_mode: String, window_width: u32, window_height: u32, sync_options: bool) -> Result<InstanceInfo, String> {
+pub(crate) fn save_instance_settings(app: tauri::AppHandle, instance_id: String, java_path: String, min_memory_mb: u32, max_memory_mb: u32, auto_memory: bool, pre_command: String, post_command: String, wrapper_command: String, java_args: String, environment_variables: BTreeMap<String, String>, display_mode: String, window_width: u32, window_height: u32, sync_options: bool, mangohud: bool, gamemode: bool) -> Result<InstanceInfo, String> {
     if !(512..=32768).contains(&min_memory_mb) || !(1024..=65536).contains(&max_memory_mb) || min_memory_mb > max_memory_mb {
         return Err("Der Arbeitsspeicher muss zwischen 512 MB und 32 GB (Minimum) sowie 1 und 64 GB (Maximum) liegen; das Minimum darf nicht größer als das Maximum sein.".into());
     }
     let base = instance_path(&app, &instance_id)?;
     let manifest = base.join("modhaven-instance.json");
     let mut info: InstanceInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let launch_settings = LaunchSettings { pre_command: pre_command.clone(), post_command: post_command.clone(), wrapper_command: wrapper_command.clone(), environment_variables: environment_variables.clone(), hide_window_when_game_runs: false, java_args: java_args.clone() };
+    let launch_settings = LaunchSettings { pre_command: pre_command.clone(), post_command: post_command.clone(), wrapper_command: wrapper_command.clone(), environment_variables: environment_variables.clone(), hide_window_when_game_runs: false, java_args: java_args.clone(), mangohud, gamemode };
     validate_launch_settings(&launch_settings)?;
     if !matches!(display_mode.as_str(), "default" | "fullscreen" | "windowed") { return Err("Unbekannter Minecraft-Anzeigemodus.".into()); }
     if display_mode == "windowed" && (!(640..=7680).contains(&window_width) || !(480..=4320).contains(&window_height)) { return Err("Die Fenstergröße muss mindestens 640 × 480 und höchstens 7680 × 4320 Pixel betragen.".into()); }
@@ -171,6 +171,8 @@ pub(crate) fn save_instance_settings(app: tauri::AppHandle, instance_id: String,
     info.wrapper_command = wrapper_command;
     info.java_args = java_args;
     info.sync_options = sync_options;
+    info.mangohud = mangohud;
+    info.gamemode = gamemode;
     info.environment_variables = environment_variables;
     info.display_mode = display_mode;
     info.window_width = window_width;

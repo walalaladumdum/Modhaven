@@ -1,0 +1,13 @@
+# Ausstehende Tests
+
+Haken setzen, wenn getestet; Fehler mit Log (Einstellungen → Log) melden.
+
+## Branch `dev`
+
+- [ ] Kategorie-Suche: in Entdecken eine Kategorie wählen und „Suchen“ drücken (mit CurseForge-Key). Es kommen Packs von beiden Anbietern, die zur Kategorie passen. „Skyblock“ liefert nur CurseForge.
+- [ ] Kategorie-Suche: zusammen mit Version, Loader und Suchbegriff; „Alle Kategorien“ zeigt wieder die normale Liste.
+- [ ] (Linux) MangoHud global einschalten und speichern: die Anzeige erscheint im Spiel.
+- [ ] (Linux) GameMode einschalten: während des Spielens meldet `gamemoded -s` „active“.
+- [ ] (Linux) Beide je Instanz einschalten (global aus) und zusammen mit einem eigenen Wrapper.
+- [ ] (Linux) Ist ein Programm nicht installiert, steht der Hinweis beim Schalter und Minecraft startet trotzdem.
+- [ ] (Windows) Die Schalter MangoHud und GameMode sind nirgends sichtbar.

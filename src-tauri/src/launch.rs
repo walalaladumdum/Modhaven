@@ -149,7 +149,7 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
     };
 
     let global_settings = read_global_launch_settings(&app)?;
-    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false, java_args: info.java_args.clone() };
+    let instance_settings = LaunchSettings { pre_command: info.pre_command.clone(), post_command: info.post_command.clone(), wrapper_command: info.wrapper_command.clone(), environment_variables: info.environment_variables.clone(), hide_window_when_game_runs: false, java_args: info.java_args.clone(), mangohud: info.mangohud, gamemode: info.gamemode };
     validate_launch_settings(&global_settings)?;
     validate_launch_settings(&instance_settings)?;
 
@@ -385,7 +385,17 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
     }
 
     let wrapper = if instance_settings.wrapper_command.trim().is_empty() { &global_settings.wrapper_command } else { &instance_settings.wrapper_command };
-    let wrapper_parts = parse_wrapper_command(wrapper)?;
+    let mut wrapper_parts = parse_wrapper_command(wrapper)?;
+    let mangohud = cfg!(target_os = "linux") && (global_settings.mangohud || instance_settings.mangohud);
+    let gamemode = cfg!(target_os = "linux") && (global_settings.gamemode || instance_settings.gamemode);
+    let mut mangohud_active = false;
+    // Reihenfolge: gamemoderun mangohud <eigener Wrapper> java …
+    for (wanted, program) in [(mangohud, "mangohud"), (gamemode, "gamemoderun")] {
+        if !wanted { continue; }
+        let Some(path) = find_program(program) else { log_info(&app, format!("{program} ist eingeschaltet, aber nicht installiert. Minecraft startet ohne.")); continue; };
+        if program == "mangohud" { mangohud_active = true; }
+        if !wrapper_parts.iter().any(|part| part == program || part.ends_with(&format!("/{program}"))) { wrapper_parts.insert(0, path.to_string_lossy().into_owned()); }
+    }
     let mut process = if let Some((program, args)) = wrapper_parts.split_first() {
         log_info(&app, format!("Wrapper aktiv: {program} {:?}", args));
         let mut wrapped = Command::new(program);
@@ -403,6 +413,7 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if mangohud_active { process.env("MANGOHUD", "1"); }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -477,6 +488,20 @@ pub(crate) fn launch_instance_inner(app:tauri::AppHandle,id:&str,prepare_only:bo
         if hide_window { if let Some(window)=app_for_monitor.get_webview_window("main") { let _=window.show(); let _=window.set_focus(); } }
     });
     Ok(())
+}
+
+fn find_program(name: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(name)).find(|path| path.is_file()))
+}
+
+#[derive(Serialize)]
+pub(crate) struct LinuxTools { linux: bool, mangohud: bool, gamemode: bool }
+
+/// Welche Start-Helfer die Oberfläche anbieten kann.
+#[tauri::command]
+pub(crate) fn get_linux_tools() -> LinuxTools {
+    let linux = cfg!(target_os = "linux");
+    LinuxTools { linux, mangohud: linux && find_program("mangohud").is_some(), gamemode: linux && find_program("gamemoderun").is_some() }
 }
 
 pub(crate) fn apply_display_preferences(options_path: &Path, mode: &str, width: u32, height: u32) -> Result<(), String> {

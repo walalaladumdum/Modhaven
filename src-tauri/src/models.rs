@@ -27,6 +27,8 @@ pub(crate) struct LaunchSettings {
     pub(crate) environment_variables: BTreeMap<String, String>,
     pub(crate) hide_window_when_game_runs: bool,
     pub(crate) java_args: String,
+    pub(crate) mangohud: bool,
+    pub(crate) gamemode: bool,
 }
 
 #[derive(Serialize)]
@@ -118,6 +120,10 @@ pub(crate) struct InstanceInfo {
     pub(crate) post_command: String,
     #[serde(default)]
     pub(crate) wrapper_command: String,
+    #[serde(default)]
+    pub(crate) mangohud: bool,
+    #[serde(default)]
+    pub(crate) gamemode: bool,
     #[serde(default)]
     pub(crate) java_args: String,
     #[serde(default)]

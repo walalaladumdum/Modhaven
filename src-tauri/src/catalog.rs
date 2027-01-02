@@ -161,7 +161,30 @@ pub(crate) fn updated_within(hit: &Value, days: i64) -> bool {
     iso_days(&text(hit, "date_modified")).map(|d| today_days() - d <= days).unwrap_or(false)
 }
 
-pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, project_type: &str) -> Result<Vec<Pack>, String> {
+/// Gemeinsame Modpack-Kategorien: (Schlüssel, Modrinth, CurseForge-Name ohne Sonderzeichen). Leer = beim Anbieter nicht vorhanden.
+const PACK_CATEGORIES: [(&str, &str, &str); 10] = [
+    ("adventure", "adventure", "adventureandrpg"), ("quests", "quests", "quests"), ("magic", "magic", "magic"), ("tech", "technology", "tech"),
+    ("combat", "combat", "combatpvp"), ("multiplayer", "multiplayer", "multiplayer"), ("skyblock", "", "skyblock"), ("hardcore", "challenging", "hardcore"),
+    ("light", "lightweight", "smalllight"), ("large", "kitchen-sink", "extralarge"),
+];
+
+/// CurseForge-Nummer einer Modpack-Kategorie; die Liste wird einmal pro Programmstart abgefragt.
+async fn curseforge_category_id(client: &reqwest::Client, key: &str, wanted: &str) -> Result<Option<String>, String> {
+    static CACHE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    if CACHE.get().is_none() {
+        let response: Value = client.get("https://api.curseforge.com/v1/categories").header("x-api-key", key).query(&[("gameId", "432"), ("classId", "4471")])
+            .send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("CurseForge: {e}"))?
+            .json().await.map_err(|e| format!("CurseForge: {e}"))?;
+        let list: Vec<(String, String)> = response.get("data").and_then(Value::as_array).into_iter().flatten().map(|item| {
+            let name: String = text(item, "name").chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+            (name, item.get("id").map(Value::to_string).unwrap_or_default())
+        }).collect();
+        if !list.is_empty() { let _ = CACHE.set(list); }
+    }
+    Ok(CACHE.get().and_then(|list| list.iter().find(|(name, _)| name == wanted).map(|(_, id)| id.clone())))
+}
+
+pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, category: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"), " (modpack launcher)"))
         .build()
@@ -169,6 +192,12 @@ pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, pr
     let mut facets = vec![vec![format!("project_type:{project_type}")]];
     if !version.is_empty() { facets.push(vec![format!("versions:{version}")]); }
     if !loader.is_empty() && project_type == "mod" { facets.push(vec![format!("categories:{loader}")]); }
+    if !category.is_empty() {
+        match PACK_CATEGORIES.iter().find(|entry| entry.0 == category) {
+            Some((_, name, _)) if !name.is_empty() => facets.push(vec![format!("categories:{name}")]),
+            _ => return Ok(Vec::new()),
+        }
+    }
     let facets = serde_json::to_string(&facets).map_err(|e| e.to_string())?;
     // Ohne Suchbegriff und bei Modpacks: "aktuell beliebt" statt "alle Zeit".
     // Modrinth hat keinen Trend-Index, deshalb werden mehrere Listen gemischt und selbst bewertet.
@@ -259,7 +288,7 @@ pub(crate) async fn search_modrinth(query: &str, version: &str, loader: &str, pr
     Ok(details)
 }
 
-pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, key: &str, class_id: &str, project_type: &str) -> Result<Vec<Pack>, String> {
+pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, category: &str, key: &str, class_id: &str, project_type: &str) -> Result<Vec<Pack>, String> {
     if key.trim().is_empty() { return Ok(Vec::new()); }
     let client = reqwest::Client::builder().user_agent(concat!("Modhaven/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let mut request = client.get("https://api.curseforge.com/v1/mods/search")
@@ -269,6 +298,11 @@ pub(crate) async fn search_curseforge(query: &str, version: &str, loader: &str, 
     if !version.is_empty() { request = request.query(&[("gameVersion", version)]); }
     let loader_id = match loader { "forge" => Some("1"), "fabric" => Some("4"), "quilt" => Some("5"), "neoforge" => Some("6"), _ => None };
     if let Some(id) = loader_id { request = request.query(&[("modLoaderType", id)]); }
+    if !category.is_empty() {
+        let Some((_, _, name)) = PACK_CATEGORIES.iter().find(|entry| entry.0 == category) else { return Ok(Vec::new()); };
+        let Some(id) = curseforge_category_id(&client, key, name).await? else { return Ok(Vec::new()); };
+        request = request.query(&[("categoryId", id.as_str())]);
+    }
     let response: Value = request.send().await.map_err(|e| format!("CurseForge: {e}"))?
         .error_for_status().map_err(|e| format!("CurseForge: {e}"))?
         .json().await.map_err(|e| format!("CurseForge: {e}"))?;
@@ -311,10 +345,10 @@ pub(crate) fn title_rank(title: &str, query: &str) -> Option<i32> {
 }
 
 #[tauri::command]
-pub(crate) async fn search_packs(query: String, version: String, loader: String, curseforge_key: String) -> Result<Vec<Pack>, String> {
+pub(crate) async fn search_packs(query: String, version: String, loader: String, category: String, curseforge_key: String) -> Result<Vec<Pack>, String> {
     let (modrinth, curseforge) = join!(
-        search_modrinth(&query, &version, &loader, "modpack"),
-        search_curseforge(&query, &version, &loader, &curseforge_key, "4471", "modpacks")
+        search_modrinth(&query, &version, &loader, &category, "modpack"),
+        search_curseforge(&query, &version, &loader, &category, &curseforge_key, "4471", "modpacks")
     );
     let mut packs = Vec::new();
     if let Ok(items) = modrinth { packs.extend(items); }
@@ -346,8 +380,8 @@ pub(crate) async fn search_packs(query: String, version: String, loader: String,
 #[tauri::command]
 pub(crate) async fn search_mods(query: String, version: String, loader: String, curseforge_key: String) -> Result<Vec<Pack>, String> {
     let (modrinth, curseforge) = join!(
-        search_modrinth(&query, &version, &loader, "mod"),
-        search_curseforge(&query, &version, &loader, &curseforge_key, "6", "mc-mods")
+        search_modrinth(&query, &version, &loader, "", "mod"),
+        search_curseforge(&query, &version, &loader, "", &curseforge_key, "6", "mc-mods")
     );
     let mut mods = Vec::new();
     if let Ok(items) = modrinth { mods.extend(items); }
@@ -366,8 +400,8 @@ pub(crate) async fn search_assets(query: String, version: String, asset_type: St
         _ => return Err("Unbekannter Inhaltstyp.".into()),
     };
     let (modrinth, curseforge) = join!(
-        search_modrinth(&query, &version, "", project_type),
-        search_curseforge(&query, &version, "", &curseforge_key, class_id, route)
+        search_modrinth(&query, &version, "", "", project_type),
+        search_curseforge(&query, &version, "", "", &curseforge_key, class_id, route)
     );
     let mut results = Vec::new();
     if let Ok(items) = modrinth { results.extend(items); }

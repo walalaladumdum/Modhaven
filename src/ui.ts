@@ -1,3 +1,4 @@
+import { invoke } from "./errorlog";
 // Meldungen und Dialograhmen.
 import { logUiMessage } from "./errorlog";
 import { modalHost, toastHost } from "./core";
@@ -26,4 +27,17 @@ export function showModal(markup: string) {
   dialog.innerHTML = markup;
   modalHost.classList.remove("hidden");
   modalHost.querySelector<HTMLElement>("input,button")?.focus();
+}
+
+// MangoHud und GameMode: nur unter Linux sichtbar; fehlende Programme werden mit dem Paketnamen erklärt.
+export async function setupLinuxTools(root:ParentNode){
+  const box=root.querySelector<HTMLElement>(".linux-tools");if(!box)return;
+  const tools=await invoke<{linux:boolean;mangohud:boolean;gamemode:boolean}>("get_linux_tools").catch(()=>null);
+  if(!tools?.linux)return;
+  box.hidden=false;
+  for(const [name,found] of [["mangohud",tools.mangohud],["gamemode",tools.gamemode]] as const){
+    if(found)continue;
+    const hint=box.querySelector<HTMLInputElement>(`[id$="-${name}"]`)?.parentElement?.querySelector("small");
+    if(hint)hint.textContent=`Nicht installiert. Paket „${name}“ über die Paketverwaltung installieren.`;
+  }
 }

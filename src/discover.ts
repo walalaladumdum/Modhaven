@@ -11,7 +11,7 @@ import { render } from "./views";
 export function discoveryMarkup() {
   return `<div class="page-heading"><div><div class="eyebrow">DEIN NÄCHSTES ABENTEUER</div><h1>Finde dein neues<br><span>Modpack.</span></h1><p>Entdecke Community-Modpacks von CurseForge und Modrinth an einem Ort.</p></div><div class="heading-art"><span class="orbit orbit-a"></span><span class="orbit orbit-b"></span><span class="cube">✳</span><div class="art-caption">WELTEN ZUM ENTDECKEN</div></div></div>
     <form class="search-panel" id="search-form"><div class="search-main"><span class="search-icon">⌕</span><input id="query" placeholder="Modpacks suchen … z. B. Skyblock, RPG, Create" autocomplete="off"><button class="button primary search-button">Suchen <span>↵</span></button></div>
-    <div class="filter-row"><label class="select-wrap"><span>MINECRAFT-VERSION</span><select id="version"><option value="">Alle Versionen</option>${searchVersions.map(v => `<option>${v}</option>`).join("")}</select></label><label class="select-wrap"><span>MODLOADER</span><select id="loader"><option value="">Alle Loader</option><option value="forge">Forge</option><option value="fabric">Fabric</option><option value="neoforge">NeoForge</option><option value="quilt">Quilt</option></select></label><div class="source-hints"><span><i class="source-dot green"></i> Modrinth</span><span><i class="source-dot orange"></i> CurseForge</span></div></div></form>
+    <div class="filter-row"><label class="select-wrap"><span>MINECRAFT-VERSION</span><select id="version"><option value="">Alle Versionen</option>${searchVersions.map(v => `<option>${v}</option>`).join("")}</select></label><label class="select-wrap"><span>KATEGORIE</span><select id="category"><option value="">Alle Kategorien</option><option value="adventure">Abenteuer / RPG</option><option value="quests">Quests</option><option value="magic">Magie</option><option value="tech">Technik</option><option value="combat">Kampf</option><option value="multiplayer">Multiplayer</option><option value="skyblock">Skyblock</option><option value="hardcore">Hardcore</option><option value="light">Leichtgewicht</option><option value="large">Groß</option></select></label><label class="select-wrap"><span>MODLOADER</span><select id="loader"><option value="">Alle Loader</option><option value="forge">Forge</option><option value="fabric">Fabric</option><option value="neoforge">NeoForge</option><option value="quilt">Quilt</option></select></label><div class="source-hints"><span><i class="source-dot green"></i> Modrinth</span><span><i class="source-dot orange"></i> CurseForge</span></div></div></form>
     <div class="results-heading"><div><h2 id="results-title">Aktuell beliebte Modpacks</h2><span class="result-count" id="result-count"></span><button class="button secondary" id="refresh-list" hidden>Liste aktualisieren</button></div><label class="sort-label">Sortieren nach <select id="sort"><option value="relevance">Relevanz</option><option value="downloads">Downloads</option><option value="name">Name</option></select></label></div>
     <div class="pack-grid" id="pack-grid"></div>`;
 }
@@ -69,7 +69,8 @@ export async function search(force = false) {
   const query = document.querySelector<HTMLInputElement>("#query")?.value.trim() || "";
   const version = document.querySelector<HTMLSelectElement>("#version")?.value || "";
   const loader = document.querySelector<HTMLSelectElement>("#loader")?.value || "";
-  const cacheName = `modhaven.listCache.${version}|${loader}|${localStorage.getItem(keyName) ? "both" : "modrinth"}`;
+  const category = document.querySelector<HTMLSelectElement>("#category")?.value || "";
+  const cacheName = `modhaven.listCache.${version}|${loader}|${category}|${localStorage.getItem(keyName) ? "both" : "modrinth"}`;
   const cached = query ? null : stored<ListCache | null>(cacheName, null);
   const refreshButton = document.querySelector<HTMLButtonElement>("#refresh-list");
   if (refreshButton) { refreshButton.hidden = Boolean(query); refreshButton.onclick = () => void search(true); }
@@ -85,7 +86,7 @@ export async function search(force = false) {
   const title = document.querySelector<HTMLElement>("#results-title"); if (title) title.textContent = query ? `Suchergebnisse für „${query}“` : "Aktuell beliebte Modpacks";
   renderCards([], "Modrinth und CurseForge werden durchsucht …");
   try {
-    setPacks(await invoke<Pack[]>("search_packs", { query, version, loader, curseforgeKey: localStorage.getItem(keyName) || "" }));
+    setPacks(await invoke<Pack[]>("search_packs", { query, version, loader, category, curseforgeKey: localStorage.getItem(keyName) || "" }));
     const resultCount = activePage === "Entdecken" ? document.querySelector<HTMLElement>("#result-count") : null;
     if (resultCount) resultCount.textContent = `${packs.length} Ergebnisse`;
     if (!localStorage.getItem(keyName)) toast("CurseForge-Key verbinden, um beide Quellen gleichzeitig zu durchsuchen.");

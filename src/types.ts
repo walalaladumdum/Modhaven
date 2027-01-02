@@ -6,9 +6,9 @@ export type Pack = {
 
 export type InstalledMod = { kind?: string; source: string; id: string; title: string; fileName: string; url: string; versionId?:string; versionLabel?:string; icon?:string; iconChecked?:boolean; enabled?:boolean };
 
-export type Instance = { id: string; name: string; version: string; loader: string; loaderVersion?: string; projectId?:string; packSource?:string; packVersionId?:string; packVersionLabel?:string; javaPath?:string;javaArgs?:string;syncOptions?:boolean; minMemoryMb?:number; maxMemoryMb?:number; autoMemory?:boolean; authorMemoryMb?:number|null; source: string; path: string; mods: InstalledMod[]; icon?:string; preCommand?:string; postCommand?:string; wrapperCommand?:string; environmentVariables?:Record<string,string>;displayMode?:string;windowWidth?:number;windowHeight?:number;playTimeSeconds?:number };
+export type Instance = { mangohud?:boolean; gamemode?:boolean; id: string; name: string; version: string; loader: string; loaderVersion?: string; projectId?:string; packSource?:string; packVersionId?:string; packVersionLabel?:string; javaPath?:string;javaArgs?:string;syncOptions?:boolean; minMemoryMb?:number; maxMemoryMb?:number; autoMemory?:boolean; authorMemoryMb?:number|null; source: string; path: string; mods: InstalledMod[]; icon?:string; preCommand?:string; postCommand?:string; wrapperCommand?:string; environmentVariables?:Record<string,string>;displayMode?:string;windowWidth?:number;windowHeight?:number;playTimeSeconds?:number };
 
-export type LaunchSettings = {javaArgs?:string;preCommand:string;postCommand:string;wrapperCommand:string;environmentVariables:Record<string,string>;hideWindowWhenGameRuns?:boolean};
+export type LaunchSettings = {javaArgs?:string;preCommand:string;postCommand:string;wrapperCommand:string;environmentVariables:Record<string,string>;hideWindowWhenGameRuns?:boolean;mangohud?:boolean;gamemode?:boolean};
 
 export type JavaInstallation = {path:string;version:string;major:number};
 

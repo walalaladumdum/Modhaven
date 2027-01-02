@@ -117,3 +117,4 @@
 
 .update-hint{border:1px solid var(--green-dim);border-radius:7px;background:transparent;color:var(--green);padding:9px 13px;font-size:11px;font-weight:700;text-align:left}.update-hint:hover{background:hsl(calc(129 + var(--hue-shift)) calc(15.3% * var(--sat)) 16.7%)}.update-hint[hidden]{display:none}
 .settings-category>summary{cursor:pointer;list-style:none;margin:0;align-items:center}.settings-category>summary::-webkit-details-marker{display:none}.settings-category>summary::after{content:"›";margin-left:auto;font-size:19px;color:var(--muted)}.settings-category[open]>summary{margin-bottom:16px}.settings-category[open]>summary::after{transform:rotate(90deg)}#java-settings{margin-top:17px}
+.linux-tools[hidden]{display:none}.linux-tools{margin-top:12px}
